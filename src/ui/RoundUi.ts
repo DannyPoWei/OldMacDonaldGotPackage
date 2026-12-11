@@ -124,6 +124,7 @@ export class RoundUi {
       ['單件最高分', `${st.bestDelivery} 分`],
       ['最大載重', `${st.maxLoad} 單位`],
       ['移動距離', `${(st.distance / 1000).toFixed(2)} 公里`],
+      ['摔車', `${st.crashes} 次`],
     ].map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
     $('res-title').textContent = this.title(me);
     this.results.classList.add('show');
@@ -132,6 +133,7 @@ export class RoundUi {
   /** 搞笑稱號 */
   private title(me: CourierState): string {
     const s = me.stats;
+    if (s.crashes >= 5) return '🤕 撞牆專家';
     if (s.delivered === 0) return '🛋️ 薪水小偷';
     if (s.overloadedDeliveries >= 3) return '🏋️ 超載之王';
     if (s.urgentDelivered >= 2) return '⚡ 急件快手';

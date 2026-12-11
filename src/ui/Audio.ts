@@ -75,6 +75,34 @@ export class GameAudio {
   beep(high = false) { this.notes([high ? 1046 : 523], 0.18, 'square', 0.15); }
   fail() { this.notes([392, 330, 262], 0.14, 'triangle', 0.25); }
 
+  /** 摔車：重重一聲 + 往下滑的「咻～」 */
+  crash() {
+    if (!this.ctx || !this.master || this.muted) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const thud = ctx.createOscillator();
+    const g1 = ctx.createGain();
+    thud.type = 'square';
+    thud.frequency.setValueAtTime(110, t);
+    thud.frequency.exponentialRampToValueAtTime(30, t + 0.35);
+    g1.gain.setValueAtTime(0.35, t);
+    g1.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+    thud.connect(g1).connect(this.master);
+    thud.start(t);
+    thud.stop(t + 0.4);
+    const slide = ctx.createOscillator();
+    const g2 = ctx.createGain();
+    slide.type = 'sine';
+    slide.frequency.setValueAtTime(1400, t + 0.15);
+    slide.frequency.exponentialRampToValueAtTime(300, t + 0.85);
+    g2.gain.setValueAtTime(0.0001, t);
+    g2.gain.setValueAtTime(0.18, t + 0.15);
+    g2.gain.exponentialRampToValueAtTime(0.001, t + 0.9);
+    slide.connect(g2).connect(this.master);
+    slide.start(t);
+    slide.stop(t + 0.9);
+  }
+
   bump() {
     if (!this.ctx || !this.master || this.muted) return;
     const ctx = this.ctx;

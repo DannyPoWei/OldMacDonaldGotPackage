@@ -14,6 +14,8 @@ export interface CourierStats {
   maxLoad: number;
   bestDelivery: number;
   distance: number;
+  /** 摔車次數 */
+  crashes: number;
 }
 
 export interface InteractState {
@@ -22,7 +24,7 @@ export interface InteractState {
   progress: number;
 }
 
-export type CourierMode = 'ride' | 'walk' | 'mounting' | 'dismounting';
+export type CourierMode = 'ride' | 'walk' | 'mounting' | 'dismounting' | 'crashed';
 
 export interface BikeState {
   x: number;
@@ -32,8 +34,6 @@ export interface BikeState {
   /** 衝刺能量 0..1 */
   boostEnergy: number;
   boosting: boolean;
-  /** 衝刺能量用完，回充前不能衝刺 */
-  boostLocked: boolean;
   /** 轉向量 -1..1（給畫面做傾斜） */
   lean: number;
 }
@@ -62,6 +62,8 @@ export interface CourierState {
   horn: boolean;
   /** 本幀是否撞到東西（給畫面震動、音效） */
   bumped: number;
+  /** 摔車中：機車倒向哪一側（1 右 / -1 左）與人被甩出去的方向 */
+  crash: { side: number; dx: number; dz: number } | null;
   violations: ViolationTracker;
   /** 訂單板上的個人訂單（還沒取貨） */
   board: Order[];
@@ -84,18 +86,19 @@ export function createCourier(id: string, name: string, color: string, x: number
     id, name, color,
     mode: 'ride', modeProgress: 1,
     x, z, y: 0, heading, walkSpeed: 0,
-    bike: { x, z, heading, speed: 0, boostEnergy: 1, boosting: false, boostLocked: false, lean: 0 },
+    bike: { x, z, heading, speed: 0, boostEnergy: 1, boosting: false, lean: 0 },
     pendingDismount: false,
     lastToggleCount: 0,
     horn: false,
     bumped: 0,
+    crash: null,
     violations: createTracker(),
     board: [],
     cargo: [],
     hand: [],
     waiting: null,
     score: 0,
-    stats: { delivered: 0, onTime: 0, urgentDelivered: 0, overloadedDeliveries: 0, maxLoad: 0, bestDelivery: 0, distance: 0 },
+    stats: { delivered: 0, onTime: 0, urgentDelivered: 0, overloadedDeliveries: 0, maxLoad: 0, bestDelivery: 0, distance: 0, crashes: 0 },
     interact: { kind: null, orderId: 0, progress: 0 },
     notice: '',
     noticeTimer: 0,
@@ -169,6 +172,9 @@ export function stepCourier(c: CourierState, input: PlayerInput, map: MapData, d
     case 'walk':
       stepWalk(c, input, map, dt);
       break;
+    case 'crashed':
+      stepCrash(c, map, dt);
+      break;
   }
 
   const targetY = map.groundHeightAt(c.x, c.z);
@@ -200,10 +206,7 @@ function stepBike(c: CourierState, input: PlayerInput, map: MapData, dt: number)
   const steer = clamp(input.moveX, -1, 1);
 
   // 衝刺能量
-  // 能量用完後要回充到一定程度才能再衝刺（避免衝刺一開一關造成閃爍）
-  if (b.boostEnergy <= 0) b.boostLocked = true;
-  else if (b.boostEnergy >= bc.boostUnlockEnergy) b.boostLocked = false;
-  const wantBoost = input.boost && throttle > 0 && !b.boostLocked && b.boostEnergy > 0 && !c.pendingDismount;
+  const wantBoost = input.boost && throttle > 0 && b.boostEnergy > 0.02 && !c.pendingDismount;
   b.boosting = wantBoost;
   if (wantBoost) b.boostEnergy = Math.max(0, b.boostEnergy - dt / bc.boostSeconds);
   else b.boostEnergy = Math.min(1, b.boostEnergy + dt / bc.boostRechargeSeconds);
@@ -254,9 +257,52 @@ function moveBike(c: CourierState, map: MapData, dt: number) {
       const newSpeed = tx * f.x + tz * f.z;
       if (Math.abs(b.speed) > 6 && Math.abs(vn) > 4) c.bumped = 0.4;
       b.speed = newSpeed * 0.92;
+      if (c.mode === 'ride' && -vn >= CONFIG.bike.crashImpactSpeed) crashCourier(c, r.nx, r.nz);
     }
   }
   c.x = b.x; c.z = b.z; c.heading = b.heading;
+}
+
+/**
+ * 摔車：機車倒地、人被甩出去，躺一下再爬起來走回車上（全程不能操作）。
+ * nx, nz：撞到的東西表面往外的方向（人會往這邊彈開）。之後 NPC 車輛、其他玩家相撞也呼叫這個。
+ */
+export function crashCourier(c: CourierState, nx: number, nz: number) {
+  const b = c.bike;
+  const side = b.lean > 0.05 ? 1 : b.lean < -0.05 ? -1 : (Math.floor(c.stats.distance) % 2 ? 1 : -1);
+  // 甩出去的方向：彈離撞到的東西，再偏向機車倒下的那一側
+  const rx = Math.cos(b.heading) * side, rz = -Math.sin(b.heading) * side;
+  let dx = nx + rx * 0.7, dz = nz + rz * 0.7;
+  const len = Math.hypot(dx, dz) || 1;
+  dx /= len; dz /= len;
+  c.mode = 'crashed';
+  c.modeProgress = 0;
+  c.pendingDismount = false;
+  c.crash = { side, dx, dz };
+  b.speed = 0;
+  b.boosting = false;
+  c.bumped = 0.6;
+  c.stats.crashes++;
+  setNotice(c, '摔車了！爬起來中…', CONFIG.bike.crashSeconds);
+}
+
+function stepCrash(c: CourierState, map: MapData, dt: number) {
+  const b = c.bike;
+  const k = c.crash ?? { side: 1, dx: 0, dz: 0 };
+  c.modeProgress += dt / CONFIG.bike.crashSeconds;
+  const p = clamp(c.modeProgress, 0, 1);
+  b.speed = 0;
+  b.lean *= Math.max(0, 1 - dt * 6);
+  // 0~0.15 飛出去、0.15~0.75 躺著冒星星、0.75~1 爬起來走回機車
+  const out = p < 0.15 ? Math.sin((p / 0.15) * Math.PI / 2) : p < 0.75 ? 1 : 1 - (p - 0.75) / 0.25;
+  const d = CONFIG.bike.crashThrow * out;
+  const r = resolveCircle(map, b.x + k.dx * d, b.z + k.dz * d, CONFIG.walk.radius);
+  c.x = r.x; c.z = r.z;
+  if (c.modeProgress >= 1) {
+    c.mode = 'ride';
+    c.crash = null;
+    c.x = b.x; c.z = b.z; c.heading = b.heading;
+  }
 }
 
 function stepWalk(c: CourierState, input: PlayerInput, map: MapData, dt: number) {

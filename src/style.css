@@ -135,4 +135,3 @@ small { opacity: 0.75; }
 .tag.hand { background: #ffd166; color: #222; }
 .tag.bike { background: rgba(255,255,255,0.2); }
 #progress-fill.wait { background: #4fc3ff; }
-#hud-boost-fill.locked { background: #8a8f98; }

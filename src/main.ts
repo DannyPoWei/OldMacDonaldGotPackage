@@ -150,6 +150,7 @@ function boot() {
       if (e.type === 'doorbell' && e.courierId === LOCAL_ID) audio.doorbell();
       if (e.type === 'urgentSpawn' || e.type === 'rushHour') audio.urgent();
       if (e.type === 'urgentExpired' && e.courierId === LOCAL_ID) audio.fail();
+      if (e.type === 'crash' && e.courierId === LOCAL_ID) audio.crash();
       if (e.type === 'phase') phase = e.phase;
     }
     if (phase === 'countdown') {

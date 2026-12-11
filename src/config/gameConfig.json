@@ -53,7 +53,9 @@
     "footprintLength": 1.7,
     "footprintWidth": 0.55,
     "parkingTolerance": 0.05,
-    "boostUnlockEnergy": 0.3,
+    "crashImpactSpeed": 6.5,
+    "crashSeconds": 2.6,
+    "crashThrow": 1.8,
     "dismountMaxSpeed": 1.5
   },
 

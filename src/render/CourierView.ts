@@ -82,7 +82,23 @@ export class Character {
     this.armR.rotation.x = carrying ? -1.3 : s * 0.8;
     this.armL.rotation.z = 0;
     this.armR.rotation.z = 0;
+    this.legL.rotation.z = 0;
+    this.legR.rotation.z = 0;
     this.body.position.y = Math.abs(Math.cos(phase)) * 0.06 * amount;
+  }
+
+  /** 摔車躺在地上：手腳張開、微微抽動 */
+  poseSprawl(time: number, amount: number) {
+    const w = Math.sin(time * 9) * 0.12;
+    this.legL.rotation.x = -0.2 * amount;
+    this.legR.rotation.x = (-0.2 + w) * amount;
+    this.legL.rotation.z = -0.45 * amount;
+    this.legR.rotation.z = 0.45 * amount;
+    this.armL.rotation.x = 0;
+    this.armR.rotation.x = 0;
+    this.armL.rotation.z = (-1.7 + w) * amount;
+    this.armR.rotation.z = (1.7 - w) * amount;
+    this.body.position.y = 0;
   }
 
   poseRide() {
@@ -92,6 +108,8 @@ export class Character {
     this.armR.rotation.x = -1.2;
     this.armL.rotation.z = 0.15;
     this.armR.rotation.z = -0.15;
+    this.legL.rotation.z = 0;
+    this.legR.rotation.z = 0;
     this.body.position.y = 0;
   }
 }
@@ -140,13 +158,13 @@ class Scooter {
     this.headlight.parent = this.tilt;
     this.headlight.position.set(0, 1.0, 0.63);
 
-    this.boostFlame = MeshBuilder.CreateCylinder(`flame-${id}`, { diameterTop: 0, diameterBottom: 0.22, height: 0.45, tessellation: 8 }, scene);
+    this.boostFlame = MeshBuilder.CreateCylinder(`flame-${id}`, { diameterTop: 0, diameterBottom: 0.25, height: 0.7, tessellation: 6 }, scene);
     const fm = mat(scene, `flameMat-${id}`, hex('#ff8a1c'), 1);
     fm.disableLighting = true;
     this.boostFlame.material = fm;
     this.boostFlame.parent = this.tilt;
     this.boostFlame.rotation.x = -Math.PI / 2;
-    this.boostFlame.position.set(0.18, 0.4, -0.98);
+    this.boostFlame.position.set(0.18, 0.4, -1.1);
     this.boostFlame.isVisible = false;
 
     for (const z of [0.62, -0.62]) {
@@ -181,6 +199,8 @@ export class CourierView {
   private scene: Scene;
   private lastBikeX = 0;
   private lastBikeZ = 0;
+  /** 摔車時頭上轉圈的星星 */
+  private stars: TransformNode;
 
   constructor(scene: Scene, state: CourierState) {
     const color = hex(state.color);
@@ -206,6 +226,18 @@ export class CourierView {
     this.scene = scene;
     this.cargoNode = new TransformNode(`cargo-${state.id}`, scene);
     this.handNode = new TransformNode(`hand-${state.id}`, scene);
+    this.stars = new TransformNode(`stars-${state.id}`, scene);
+    const starMat = mat(scene, `starMat-${state.id}`, hex('#ffe14d'), 1);
+    starMat.disableLighting = true;
+    for (let i = 0; i < 3; i++) {
+      const st = MeshBuilder.CreateSphere(`star-${state.id}-${i}`, { diameter: 0.16, segments: 4 }, scene);
+      st.material = starMat;
+      st.parent = this.stars;
+      const a = (i / 3) * Math.PI * 2;
+      st.position.set(Math.cos(a) * 0.38, 0, Math.sin(a) * 0.38);
+      st.isPickable = false;
+    }
+    this.stars.setEnabled(false);
   }
 
   private colorMat(color: string) {
@@ -256,20 +288,51 @@ export class CourierView {
   sync(s: CourierState, groundAt: (x: number, z: number) => number, dt: number, time: number) {
     const b = s.bike;
     const bikeY = groundAt(b.x, b.z);
-    this.scooter.root.position.set(b.x, bikeY, b.z);
+    const crash = s.mode === 'crashed' ? s.crash : null;
+    const cp = crash ? clamp(s.modeProgress, 0, 1) : 0;
+    // 摔車：0~0.12 倒下（彈一下）、躺到 0.8、0.8~1 扶起來
+    const fall = !crash ? 0 : cp < 0.12 ? Math.sin((cp / 0.12) * Math.PI / 2) : cp < 0.8 ? 1 - Math.max(0, Math.sin(((cp - 0.12) / 0.1) * Math.PI)) * 0.12 * (cp < 0.22 ? 1 : 0) : 1 - (cp - 0.8) / 0.2;
+    const hop = crash && cp < 0.12 ? Math.sin((cp / 0.12) * Math.PI) * 0.25 : 0;
+    this.scooter.root.position.set(b.x, bikeY + fall * 0.36 + hop, b.z);
     this.scooter.root.rotation.y = b.heading;
-    this.scooter.tilt.rotation.z = -b.lean * 0.4;
+    this.scooter.tilt.rotation.z = crash ? crash.side * fall * 1.45 : -b.lean * 0.4;
     const moved = Math.hypot(b.x - this.lastBikeX, b.z - this.lastBikeZ) * Math.sign(b.speed || 1);
     this.scooter.spin(moved);
     this.lastBikeX = b.x;
     this.lastBikeZ = b.z;
     this.scooter.boostFlame.isVisible = b.boosting;
+    if (b.boosting) this.scooter.boostFlame.scaling.y = 1 + Math.sin(time * 30) * 0.15;
     this.shadowBike.position.set(b.x, bikeY + 0.03, b.z);
     this.shadowBike.rotation.y = b.heading;
 
     const ch = this.character;
     const riding = s.mode === 'ride' || (s.mode === 'mounting' && s.modeProgress > 0.6) || (s.mode === 'dismounting' && s.modeProgress < 0.4);
-    if (riding) {
+    this.stars.setEnabled(false);
+    if (crash) {
+      // 人被甩出去：飛起來轉一圈、仰躺、冒星星，最後爬起來走回機車
+      if (ch.root.parent) ch.root.parent = null;
+      const fly = cp < 0.15 ? cp / 0.15 : 1;
+      const lie = cp < 0.15 ? fly : cp < 0.7 ? 1 : cp < 0.8 ? 1 - (cp - 0.7) / 0.1 : 0;
+      const arc = cp < 0.15 ? Math.sin(fly * Math.PI) * 0.9 : 0;
+      ch.root.position.set(s.x, s.y + arc + lie * 0.12, s.z);
+      const away = Math.atan2(crash.dx, crash.dz);
+      // 頭朝撞到的反方向躺（腳朝機車）
+      ch.root.rotation.set(-lie * Math.PI / 2, cp < 0.8 ? away + Math.PI + (1 - fly) * Math.PI * 2 : Math.atan2(b.x - s.x, b.z - s.z), 0);
+      if (cp < 0.8) ch.poseSprawl(time, lie);
+      else {
+        this.walkPhase += dt * 8;
+        ch.poseWalk(this.walkPhase, 1, false);
+      }
+      if (cp > 0.15 && cp < 0.8) {
+        // 星星在頭的位置轉圈（仰躺時頭在腳的「後面」= 甩出去的方向）
+        this.stars.setEnabled(true);
+        const hx = s.x + crash.dx * 1.25 * lie, hz = s.z + crash.dz * 1.25 * lie;
+        this.stars.position.set(hx, s.y + 0.55 + (1 - lie) * 1.1, hz);
+        this.stars.rotation.y = time * 6;
+      }
+      this.shadowChar.isVisible = true;
+      this.shadowChar.position.set(s.x + crash.dx * 0.6 * lie, s.y + 0.03, s.z + crash.dz * 0.6 * lie);
+    } else if (riding) {
       if (ch.root.parent !== this.scooter.tilt) {
         ch.root.parent = this.scooter.tilt;
         ch.root.position.set(0, 0.45, -0.25);

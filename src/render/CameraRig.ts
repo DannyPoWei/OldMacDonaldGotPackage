@@ -1,7 +1,7 @@
 import { Scene, TargetCamera, Vector3 } from './babylon';
 import { CONFIG } from '../config/config';
-import { angleDiff, clamp, smoothFactor } from '../core/math';
-import { Surface, type MapData } from '../map/MapData';
+import { angleDiff, clamp, smoothFactor, type Rect } from '../core/math';
+import type { MapData } from '../map/MapData';
 import type { CourierState } from '../sim/Courier';
 
 /**
@@ -30,9 +30,51 @@ export class CameraRig {
     this.camera.maxZ = 2000;
   }
 
+  private near: Rect[] = [];
+
+  /** 點是否在建築物（外擴 margin）裡；只看 this.near（攝影機附近的建築） */
+  private inBuilding(x: number, z: number, margin: number): boolean {
+    for (const r of this.near) {
+      if (x > r.x0 - margin && x < r.x1 + margin && z > r.z0 - margin && z < r.z1 + margin) return true;
+    }
+    return false;
+  }
+
+  private clipToBuildings(tgt: Vector3, desired: Vector3): Vector3 {
+    const margin = 1.6;
+    const steps = 30;
+    const reach = Math.hypot(desired.x - tgt.x, desired.z - tgt.z) + margin;
+    this.near.length = 0;
+    for (const b of this.map.buildings) {
+      const r = b.rect;
+      if (r.x1 < tgt.x - reach || r.x0 > tgt.x + reach || r.z1 < tgt.z - reach || r.z0 > tgt.z + reach) continue;
+      this.near.push(r);
+    }
+    let leftStart = !this.inBuilding(tgt.x, tgt.z, margin);
+    let lastFree = 0;
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const px = tgt.x + (desired.x - tgt.x) * t;
+      const pz = tgt.z + (desired.z - tgt.z) * t;
+      const hard = this.inBuilding(px, pz, 0.3);
+      const soft = this.inBuilding(px, pz, margin);
+      if (hard || (soft && leftStart)) {
+        // 沒空間時寧可貼近角色、從頭頂往下看，也不要卡進招牌
+        const k = Math.max(lastFree, 0.6 / Math.max(0.6, reach - margin));
+        // 拉近後也把攝影機降低，俯角最多 60°：太陡會看到攝影機正下方、身後的招牌
+        const d = (reach - margin) * k;
+        const h = Math.min(desired.y - tgt.y, Math.max(2.0, d * Math.tan(Math.PI / 3)));
+        return new Vector3(tgt.x + (desired.x - tgt.x) * k, tgt.y + h, tgt.z + (desired.z - tgt.z) * k);
+      }
+      if (!soft) leftStart = true;
+      lastFree = t;
+    }
+    return desired;
+  }
+
   update(c: CourierState, dt: number, mouse: { dx: number; dy: number; wheel: number }) {
     const cc = CONFIG.camera;
-    const riding = c.mode === 'ride' || c.mode === 'dismounting';
+    const riding = c.mode === 'ride' || c.mode === 'dismounting' || c.mode === 'crashed';
 
     this.zoom = clamp(this.zoom * (1 + mouse.wheel * 0.1), cc.minZoom, cc.maxZoom);
     // 視角拖曳目前只限水平（不改俯仰角）
@@ -58,18 +100,11 @@ export class CameraRig {
       desired = new Vector3(c.x - Math.sin(this.yaw) * 8, cc.topDownHeight * this.zoom, c.z - Math.cos(this.yaw) * 8);
     } else {
       desired = new Vector3(tgt.x - Math.sin(this.yaw) * dist, tgt.y + height, tgt.z - Math.cos(this.yaw) * dist);
-      // 避免攝影機鑽進建築：沿著視線往回找第一個不是建築的位置
-      const steps = 12;
-      for (let i = 1; i <= steps; i++) {
-        const t = i / steps;
-        const px = tgt.x + (desired.x - tgt.x) * t;
-        const pz = tgt.z + (desired.z - tgt.z) * t;
-        if (this.map.surfaceAt(px, pz) === Surface.Building) {
-          const k = Math.max(0.15, (i - 1.5) / steps);
-          desired = new Vector3(tgt.x + (desired.x - tgt.x) * k, desired.y, tgt.z + (desired.z - tgt.z) * k);
-          break;
-        }
-      }
+      // 避免攝影機鑽進建築（含騎樓遮雨棚、直立招牌）：沿著視線往回找，停在第一個障礙物前面。
+      // 招牌和遮雨棚會從牆面突出約 1.3 公尺，所以建築物外擴一圈也算擋住，
+      // 不然攝影機會卡在招牌中間，畫面上出現細長的色條（v0.2.4 修正）。
+      // 角色本身若站在外擴範圍裡（例如在門口按門鈴），一開始那段不算。
+      desired = this.clipToBuildings(tgt, desired);
     }
 
     if (!this.initialized) {

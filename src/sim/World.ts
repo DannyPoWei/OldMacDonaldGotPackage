@@ -16,7 +16,8 @@ export type GameEvent =
   | { type: 'urgentSpawn'; order: Order }
   | { type: 'urgentExpired'; order: Order; courierId: string | null }
   | { type: 'phase'; phase: Phase }
-  | { type: 'rushHour' };
+  | { type: 'rushHour' }
+  | { type: 'crash'; courierId: string };
 
 /** 世界快照：房主之後會每秒 20 次把它廣播給房客。 */
 export interface WorldSnapshot {
@@ -140,6 +141,7 @@ export class World {
       stepCourier(c, input, this.map, dt);
       const prev = this.prevMode.get(c.id);
       if (prev === 'dismounting' && c.mode === 'walk') this.grabForNearestDropoff(c);
+      if (prev !== 'crashed' && c.mode === 'crashed') this.events.push({ type: 'crash', courierId: c.id });
       this.prevMode.set(c.id, c.mode);
       if (c.mode === 'ride' && cargoWeight(c.cargo) > CONFIG.cargo.bikeLegalLoad) for (const o of c.cargo) o.overloaded = true;
       if (canMove) {
@@ -155,7 +157,7 @@ export class World {
   // ---------------------------------------------------------------------------
   private stepInteraction(c: CourierState, input: PlayerInput, dt: number) {
     const it = c.interact;
-    const busy = c.mode === 'mounting' || c.mode === 'dismounting' || c.waiting !== null;
+    const busy = c.mode === 'mounting' || c.mode === 'dismounting' || c.mode === 'crashed' || c.waiting !== null;
     const found = busy ? null : this.findInteraction(c);
     const target = found && found.kind !== 'needDismount' ? found : null;
     if (!input.interactHeld || !target || (it.kind && (it.kind !== target.kind || it.orderId !== target.order.id))) {

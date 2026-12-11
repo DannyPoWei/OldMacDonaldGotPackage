@@ -38,7 +38,7 @@ export class Hud {
 
   update(c: CourierState, time: number, fps: number, action: Interaction | null, playing: boolean) {
     const riding = c.mode === 'ride';
-    const modeText = { ride: '🛵 騎車中', walk: '🚶 步行中', mounting: '上車中…', dismounting: '下車中…' }[c.mode];
+    const modeText = { ride: '🛵 騎車中', walk: '🚶 步行中', mounting: '上車中…', dismounting: '下車中…', crashed: '💥 摔車了' }[c.mode];
     this.el.mode.textContent = modeText;
 
     const speedMs = riding || c.mode === 'dismounting' ? Math.abs(c.bike.speed) : c.walkSpeed;
@@ -59,7 +59,6 @@ export class Hud {
 
     this.el.boost.style.width = `${Math.round(c.bike.boostEnergy * 100)}%`;
     this.el.boost.classList.toggle('active', c.bike.boosting);
-    this.el.boost.classList.toggle('locked', c.bike.boostLocked);
 
     // 違規預覽（第 3 階段才會真的被路人檢舉）
     const v = c.violations;
@@ -104,7 +103,7 @@ export class Hud {
     this.el.hint.style.display = hint ? 'block' : 'none';
     this.el.hint.classList.toggle('notice', c.noticeTimer > 0);
 
-    const busy = c.mode === 'mounting' || c.mode === 'dismounting';
+    const busy = c.mode === 'mounting' || c.mode === 'dismounting' || c.mode === 'crashed';
     const interacting = c.interact.kind !== null && c.interact.progress > 0;
     const waiting = c.waiting !== null;
     this.el.progress.style.display = busy || interacting || waiting ? 'block' : 'none';

@@ -31,7 +31,8 @@ export interface GameConfig {
     coastDeceleration: number; turnRate: number; highSpeedTurnFactor: number;
     boostMultiplier: number; boostSeconds: number; boostRechargeSeconds: number;
     radius: number; mountSeconds: number; mountRange: number; dismountMaxSpeed: number;
-    footprintLength: number; footprintWidth: number; parkingTolerance: number; boostUnlockEnergy: number;
+    footprintLength: number; footprintWidth: number; parkingTolerance: number;
+    /** 撞擊速度（m/s，垂直撞上去的分量）超過就摔車 */ crashImpactSpeed: number; crashSeconds: number; crashThrow: number;
   };
   violations: {
     wrongWaySec: number; sidewalkSec: number; speedingSec: number; speedingOverRatio: number;
