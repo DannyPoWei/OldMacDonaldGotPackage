@@ -54,8 +54,9 @@
     "footprintWidth": 0.55,
     "parkingTolerance": 0.05,
     "crashImpactSpeed": 6.5,
-    "crashSeconds": 2.6,
-    "crashThrow": 1.8,
+    "crashSeconds": 2.4,
+    "crashThrow": 4,
+    "crashBikeThrow": 7,
     "dismountMaxSpeed": 1.5
   },
 

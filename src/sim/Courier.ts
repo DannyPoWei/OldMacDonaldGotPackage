@@ -34,6 +34,10 @@ export interface BikeState {
   /** 衝刺能量 0..1 */
   boostEnergy: number;
   boosting: boolean;
+  /** 衝刺條用完了：要放開 Shift 再按才能再衝刺 */
+  boostEmpty: boolean;
+  /** 機車倒在地上：倒向哪一側（0 = 立著）；牽起來（上車）才會扶正 */
+  fallen: number;
   /** 轉向量 -1..1（給畫面做傾斜） */
   lean: number;
 }
@@ -63,7 +67,14 @@ export interface CourierState {
   /** 本幀是否撞到東西（給畫面震動、音效） */
   bumped: number;
   /** 摔車中：機車倒向哪一側（1 右 / -1 左）與人被甩出去的方向 */
-  crash: { side: number; dx: number; dz: number } | null;
+  crash: {
+    side: number;
+    /** 人被甩出去的方向、機車滑出去的方向 */
+    dx: number; dz: number; bx: number; bz: number;
+    /** 撞擊點（機車與人的起點） */
+    sx: number; sz: number; rsx: number; rsz: number;
+    bikeDist: number; riderDist: number;
+  } | null;
   violations: ViolationTracker;
   /** 訂單板上的個人訂單（還沒取貨） */
   board: Order[];
@@ -86,7 +97,7 @@ export function createCourier(id: string, name: string, color: string, x: number
     id, name, color,
     mode: 'ride', modeProgress: 1,
     x, z, y: 0, heading, walkSpeed: 0,
-    bike: { x, z, heading, speed: 0, boostEnergy: 1, boosting: false, lean: 0 },
+    bike: { x, z, heading, speed: 0, boostEnergy: 1, boosting: false, boostEmpty: false, fallen: 0, lean: 0 },
     pendingDismount: false,
     lastToggleCount: 0,
     horn: false,
@@ -164,6 +175,7 @@ export function stepCourier(c: CourierState, input: PlayerInput, map: MapData, d
       c.heading += angleDiff(c.heading, c.bike.heading) * Math.min(1, dt * 8);
       if (c.modeProgress >= 1) {
         c.mode = 'ride';
+        c.bike.fallen = 0; // 牽起來扶正了
         c.hand = []; // 手上的貨放回外送箱
         c.x = c.bike.x; c.z = c.bike.z; c.heading = c.bike.heading;
       }
@@ -206,9 +218,14 @@ function stepBike(c: CourierState, input: PlayerInput, map: MapData, dt: number)
   const steer = clamp(input.moveX, -1, 1);
 
   // 衝刺能量
-  const wantBoost = input.boost && throttle > 0 && b.boostEnergy > 0.02 && !c.pendingDismount;
+  // 衝刺條扣完就停止衝刺，要放開 Shift 再按一次才會再衝
+  if (!input.boost) b.boostEmpty = false;
+  const wantBoost = input.boost && throttle > 0 && b.boostEnergy > 0 && !b.boostEmpty && !c.pendingDismount;
   b.boosting = wantBoost;
-  if (wantBoost) b.boostEnergy = Math.max(0, b.boostEnergy - dt / bc.boostSeconds);
+  if (wantBoost) {
+    b.boostEnergy = Math.max(0, b.boostEnergy - dt / bc.boostSeconds);
+    if (b.boostEnergy <= 0) b.boostEmpty = true;
+  }
   else b.boostEnergy = Math.min(1, b.boostEnergy + dt / bc.boostRechargeSeconds);
 
   const cc = CONFIG.cargo;
@@ -257,51 +274,78 @@ function moveBike(c: CourierState, map: MapData, dt: number) {
       const newSpeed = tx * f.x + tz * f.z;
       if (Math.abs(b.speed) > 6 && Math.abs(vn) > 4) c.bumped = 0.4;
       b.speed = newSpeed * 0.92;
-      if (c.mode === 'ride' && -vn >= CONFIG.bike.crashImpactSpeed) crashCourier(c, r.nx, r.nz);
+      if (c.mode === 'ride' && -vn >= CONFIG.bike.crashImpactSpeed) crashCourier(c, r.nx, r.nz, Math.hypot(vx, vz));
     }
   }
   c.x = b.x; c.z = b.z; c.heading = b.heading;
 }
 
 /**
- * 摔車：機車倒地、人被甩出去，躺一下再爬起來走回車上（全程不能操作）。
- * nx, nz：撞到的東西表面往外的方向（人會往這邊彈開）。之後 NPC 車輛、其他玩家相撞也呼叫這個。
+ * 摔車：機車和人一起被噴出去（越快噴越遠），機車倒在地上，人躺一下冒星星再爬起來。
+ * 爬起來後變成步行，要自己走過去把車牽起來（按 F 上車）。之後其他玩家可以趁這時候搶車。
+ * nx, nz：撞到的東西表面往外的方向。impact：撞擊前的速度（m/s）。
+ * 之後 NPC 車輛、其他玩家相撞也呼叫這個。
  */
-export function crashCourier(c: CourierState, nx: number, nz: number) {
+export function crashCourier(c: CourierState, nx: number, nz: number, impact: number) {
   const b = c.bike;
+  const bc = CONFIG.bike;
   const side = b.lean > 0.05 ? 1 : b.lean < -0.05 ? -1 : (Math.floor(c.stats.distance) % 2 ? 1 : -1);
-  // 甩出去的方向：彈離撞到的東西，再偏向機車倒下的那一側
+  // 反彈方向：撞到的面往外，加上沿著牆原本的速度
+  const f = bikeForward(b.heading);
+  const along = f.x * -nz + f.z * nx; // 沿牆分量（正負代表方向）
+  let bx = nx + -nz * along * 0.8, bz = nz + nx * along * 0.8;
+  let len = Math.hypot(bx, bz) || 1;
+  bx /= len; bz /= len;
+  // 人往機車倒下那一側偏一點
   const rx = Math.cos(b.heading) * side, rz = -Math.sin(b.heading) * side;
-  let dx = nx + rx * 0.7, dz = nz + rz * 0.7;
-  const len = Math.hypot(dx, dz) || 1;
+  let dx = bx + rx * 0.6, dz = bz + rz * 0.6;
+  len = Math.hypot(dx, dz) || 1;
   dx /= len; dz /= len;
+  const k = clamp(impact / bc.maxSpeed, 0, 1.6);
   c.mode = 'crashed';
   c.modeProgress = 0;
   c.pendingDismount = false;
-  c.crash = { side, dx, dz };
+  c.crash = {
+    side, dx, dz, bx, bz,
+    sx: b.x, sz: b.z, rsx: b.x, rsz: b.z,
+    bikeDist: bc.crashBikeThrow * k,
+    riderDist: Math.max(1.2, bc.crashThrow * k),
+  };
   b.speed = 0;
   b.boosting = false;
+  b.lean = 0;
+  b.fallen = side;
   c.bumped = 0.6;
   c.stats.crashes++;
-  setNotice(c, '摔車了！爬起來中…', CONFIG.bike.crashSeconds);
+  setNotice(c, '摔車了！爬起來後走去把車牽回來（按 F）', CONFIG.bike.crashSeconds + 1.5);
 }
 
 function stepCrash(c: CourierState, map: MapData, dt: number) {
   const b = c.bike;
-  const k = c.crash ?? { side: 1, dx: 0, dz: 0 };
+  const k = c.crash!;
+  const prev = c.modeProgress;
   c.modeProgress += dt / CONFIG.bike.crashSeconds;
   const p = clamp(c.modeProgress, 0, 1);
   b.speed = 0;
-  b.lean *= Math.max(0, 1 - dt * 6);
-  // 0~0.15 飛出去、0.15~0.75 躺著冒星星、0.75~1 爬起來走回機車
-  const out = p < 0.15 ? Math.sin((p / 0.15) * Math.PI / 2) : p < 0.75 ? 1 : 1 - (p - 0.75) / 0.25;
-  const d = CONFIG.bike.crashThrow * out;
-  const r = resolveCircle(map, b.x + k.dx * d, b.z + k.dz * d, CONFIG.walk.radius);
-  c.x = r.x; c.z = r.z;
+  // 機車滑出去（前 35% 的時間），人飛出去（前 15%），都會被牆擋住
+  const ease = (t: number) => 1 - (1 - clamp(t, 0, 1)) ** 2;
+  if (prev < 0.35) {
+    const d = k.bikeDist * ease(p / 0.35);
+    const r = resolveCircle(map, k.sx + k.bx * d, k.sz + k.bz * d, CONFIG.bike.radius);
+    b.x = r.x; b.z = r.z;
+    b.heading += k.side * (k.bikeDist / 3) * (1 - p / 0.35) * dt * 3; // 邊滑邊打轉
+  }
+  if (prev < 0.15) {
+    const d = k.riderDist * ease(p / 0.15);
+    const r = resolveCircle(map, k.rsx + k.dx * d, k.rsz + k.dz * d, CONFIG.walk.radius);
+    c.x = r.x; c.z = r.z;
+  }
   if (c.modeProgress >= 1) {
-    c.mode = 'ride';
+    // 爬起來，面向機車，之後自己走過去牽車
+    c.mode = 'walk';
+    c.walkSpeed = 0;
+    c.heading = Math.atan2(b.x - c.x, b.z - c.z);
     c.crash = null;
-    c.x = b.x; c.z = b.z; c.heading = b.heading;
   }
 }
 

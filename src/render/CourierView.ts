@@ -141,7 +141,6 @@ class Scooter {
     };
     part('deck', 0.42, 0.1, 0.7, 0, 0.36, 0.05, dark);
     part('rearBody', 0.44, 0.38, 0.8, 0, 0.6, -0.42, body);
-    part('stripe', 0.46, 0.08, 0.8, 0, 0.62, -0.42, accent);
     part('seat', 0.36, 0.1, 0.7, 0, 0.84, -0.32, dark);
     const front = part('front', 0.48, 0.85, 0.22, 0, 0.72, 0.5, body);
     front.rotation.x = -0.2;
@@ -290,12 +289,15 @@ export class CourierView {
     const bikeY = groundAt(b.x, b.z);
     const crash = s.mode === 'crashed' ? s.crash : null;
     const cp = crash ? clamp(s.modeProgress, 0, 1) : 0;
-    // 摔車：0~0.12 倒下（彈一下）、躺到 0.8、0.8~1 扶起來
-    const fall = !crash ? 0 : cp < 0.12 ? Math.sin((cp / 0.12) * Math.PI / 2) : cp < 0.8 ? 1 - Math.max(0, Math.sin(((cp - 0.12) / 0.1) * Math.PI)) * 0.12 * (cp < 0.22 ? 1 : 0) : 1 - (cp - 0.8) / 0.2;
+    // 摔車：0~0.12 倒下（彈一下）之後就一直倒在地上，直到有人把車牽起來（上車時扶正）
+    let fall = 0;
+    if (crash) fall = cp < 0.12 ? Math.sin((cp / 0.12) * Math.PI / 2) : cp < 0.22 ? 1 - Math.sin(((cp - 0.12) / 0.1) * Math.PI) * 0.12 : 1;
+    else if (b.fallen !== 0) fall = s.mode === 'mounting' ? Math.max(0, 1 - s.modeProgress / 0.6) : s.mode === 'ride' ? 0 : 1;
+    const fallSide = crash ? crash.side : b.fallen;
     const hop = crash && cp < 0.12 ? Math.sin((cp / 0.12) * Math.PI) * 0.25 : 0;
     this.scooter.root.position.set(b.x, bikeY + fall * 0.36 + hop, b.z);
     this.scooter.root.rotation.y = b.heading;
-    this.scooter.tilt.rotation.z = crash ? crash.side * fall * 1.45 : -b.lean * 0.4;
+    this.scooter.tilt.rotation.z = fall > 0 ? fallSide * fall * 1.45 : -b.lean * 0.4;
     const moved = Math.hypot(b.x - this.lastBikeX, b.z - this.lastBikeZ) * Math.sign(b.speed || 1);
     this.scooter.spin(moved);
     this.lastBikeX = b.x;
@@ -309,21 +311,18 @@ export class CourierView {
     const riding = s.mode === 'ride' || (s.mode === 'mounting' && s.modeProgress > 0.6) || (s.mode === 'dismounting' && s.modeProgress < 0.4);
     this.stars.setEnabled(false);
     if (crash) {
-      // 人被甩出去：飛起來轉一圈、仰躺、冒星星，最後爬起來走回機車
+      // 人被甩出去：飛起來轉一圈、仰躺、冒星星，最後爬起來（之後要自己走去牽車）
       if (ch.root.parent) ch.root.parent = null;
       const fly = cp < 0.15 ? cp / 0.15 : 1;
-      const lie = cp < 0.15 ? fly : cp < 0.7 ? 1 : cp < 0.8 ? 1 - (cp - 0.7) / 0.1 : 0;
+      const lie = cp < 0.15 ? fly : cp < 0.75 ? 1 : cp < 0.9 ? 1 - (cp - 0.75) / 0.15 : 0;
       const arc = cp < 0.15 ? Math.sin(fly * Math.PI) * 0.9 : 0;
       ch.root.position.set(s.x, s.y + arc + lie * 0.12, s.z);
       const away = Math.atan2(crash.dx, crash.dz);
       // 頭朝撞到的反方向躺（腳朝機車）
-      ch.root.rotation.set(-lie * Math.PI / 2, cp < 0.8 ? away + Math.PI + (1 - fly) * Math.PI * 2 : Math.atan2(b.x - s.x, b.z - s.z), 0);
-      if (cp < 0.8) ch.poseSprawl(time, lie);
-      else {
-        this.walkPhase += dt * 8;
-        ch.poseWalk(this.walkPhase, 1, false);
-      }
-      if (cp > 0.15 && cp < 0.8) {
+      ch.root.rotation.set(-lie * Math.PI / 2, cp < 0.75 ? away + Math.PI + (1 - fly) * Math.PI * 2 : Math.atan2(b.x - s.x, b.z - s.z), 0);
+      if (lie > 0) ch.poseSprawl(time, lie);
+      else ch.poseWalk(0, 0, false);
+      if (cp > 0.15 && cp < 0.9) {
         // 星星在頭的位置轉圈（仰躺時頭在腳的「後面」= 甩出去的方向）
         this.stars.setEnabled(true);
         const hx = s.x + crash.dx * 1.25 * lie, hz = s.z + crash.dz * 1.25 * lie;

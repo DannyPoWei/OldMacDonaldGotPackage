@@ -32,7 +32,8 @@ export interface GameConfig {
     boostMultiplier: number; boostSeconds: number; boostRechargeSeconds: number;
     radius: number; mountSeconds: number; mountRange: number; dismountMaxSpeed: number;
     footprintLength: number; footprintWidth: number; parkingTolerance: number;
-    /** 撞擊速度（m/s，垂直撞上去的分量）超過就摔車 */ crashImpactSpeed: number; crashSeconds: number; crashThrow: number;
+    /** 撞擊速度（m/s，垂直撞上去的分量）超過就摔車 */ crashImpactSpeed: number; crashSeconds: number;
+    /** 以最高速撞上時，人／機車被噴出去的距離（公尺）；越快越遠 */ crashThrow: number; crashBikeThrow: number;
   };
   violations: {
     wrongWaySec: number; sidewalkSec: number; speedingSec: number; speedingOverRatio: number;
