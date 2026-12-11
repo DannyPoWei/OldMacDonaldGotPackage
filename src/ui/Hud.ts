@@ -2,6 +2,7 @@ import { CONFIG } from '../config/config';
 import { Surface, type MapData } from '../map/MapData';
 import type { CourierState } from '../sim/Courier';
 import { lightStateAt } from '../sim/TrafficLights';
+import { VIOLATIONS, type ViolationType } from '../sim/Violations';
 
 const SURFACE_NAMES: Record<Surface, string> = {
   [Surface.Grass]: '草地',
@@ -45,7 +46,7 @@ export class Hud {
 
     const limit = this.map.speedLimitAt(c.x, c.z);
     this.el.limit.textContent = limit ? `${limit}` : '—';
-    const over = limit !== null && riding && kmh > limit * 1.2;
+    const over = limit !== null && riding && kmh > limit * CONFIG.violations.speedingOverRatio;
     this.el.speed.parentElement!.classList.toggle('over', over);
 
     const zone = this.map.zoneAt(c.x, c.z);
@@ -59,21 +60,25 @@ export class Hud {
     this.el.boost.classList.toggle('active', c.bike.boosting);
 
     // 違規預覽（第 3 階段才會真的被路人檢舉）
-    const warns: string[] = [];
-    if (over) warns.push('超速');
-    if (riding && (surf === Surface.Sidewalk || surf === Surface.Park)) warns.push('騎上人行道');
-    const road = this.map.roadAt(c.x, c.z);
-    if (riding && road && road.oneWay !== 0 && Math.abs(c.bike.speed) > 1) {
-      const along = road.axis === 'x' ? Math.sin(c.heading) : Math.cos(c.heading);
-      if (along * road.oneWay * Math.sign(c.bike.speed) < -0.3) warns.push('逆向（單行道）');
+    const v = c.violations;
+    const parts: string[] = [];
+    for (const type of Object.keys(v.timers) as ViolationType[]) {
+      const info = VIOLATIONS[type];
+      const name = type === 'wrongWay' ? `${info.name}（${v.wrongWayDetail}）` : info.name;
+      const left = info.requiredSec() - (v.timers[type] ?? 0);
+      parts.push(left > 0 ? `${name} <small>${left.toFixed(1)} 秒後成立</small>` : `<b>${name}</b>`);
     }
-    this.el.warn.textContent = warns.length ? `⚠ ${warns.join('、')}（第 3 階段起會被檢舉）` : '';
+    this.el.warn.innerHTML = parts.length ? `⚠ ${parts.join('、')}<br><small>（第 3 階段起被路人看到會報警）</small>` : '';
 
     // 提示
     let hint = '';
     if (c.mode === 'walk') {
       const d = Math.hypot(c.bike.x - c.x, c.bike.z - c.z);
       hint = d <= CONFIG.bike.mountRange ? '按 <b>F</b> 上車' : `你的機車在 ${Math.round(d)} 公尺外（小地圖上的 🛵）`;
+      const t = c.violations.timers;
+      if (t.redLineParking !== undefined) hint += '　｜　🚫 機車停在紅線旁';
+      else if (t.illegalParking !== undefined) hint += '　｜　🚫 機車沒停在停車格';
+      else hint += '　｜　✅ 機車停在停車格';
     } else if (c.pendingDismount) {
       hint = '減速中，準備下車…（再按 F 取消）';
     }

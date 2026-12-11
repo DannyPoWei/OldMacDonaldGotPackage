@@ -6,18 +6,19 @@ import type { CourierState } from '../sim/Courier';
 
 /**
  * 第三人稱跟隨攝影機。
- * 騎車：自動轉到車子後方；拖曳滑鼠可暫時環顧，放開後慢慢轉回來。
- * 步行：滑鼠拖曳轉視角，W 永遠是「往畫面前方走」。
+ * 只有按住滑鼠右鍵拖曳才會轉視角；騎車轉彎時視角不跟著轉。V：視角轉到後方。
+ * 步行：W 永遠是「往畫面前方走」。
  * C：切換高空俯瞰。滾輪：拉近拉遠。
  */
 export class CameraRig {
   readonly camera: TargetCamera;
   /** 攝影機水平朝向（也是步行時的「前方」） */
   yaw = 0;
-  private lookOffset = 0;
   private pitch = 0;
   private zoom = 1;
-  private releaseTimer = 0;
+  /** 設成 true：把視角轉到車子（或人）後方 */
+  snapBehind = false;
+  private snapTarget: number | null = null;
   topDown = false;
   private pos = new Vector3();
   private target = new Vector3();
@@ -31,23 +32,23 @@ export class CameraRig {
     this.camera.maxZ = 2000;
   }
 
-  update(c: CourierState, dt: number, mouse: { dx: number; dy: number; wheel: number }, dragging: boolean) {
+  update(c: CourierState, dt: number, mouse: { dx: number; dy: number; wheel: number }) {
     const cc = CONFIG.camera;
     const riding = c.mode === 'ride' || c.mode === 'dismounting';
 
     this.zoom = clamp(this.zoom * (1 + mouse.wheel * 0.1), cc.minZoom, cc.maxZoom);
     this.pitch = clamp(this.pitch - mouse.dy * 0.004, -0.35, 0.6);
 
-    if (riding) {
-      this.lookOffset += mouse.dx * 0.006;
-      if (dragging || mouse.dx !== 0) this.releaseTimer = 1.2;
-      else this.releaseTimer -= dt;
-      if (this.releaseTimer <= 0) this.lookOffset *= 1 - smoothFactor(3, dt);
-      const desiredYaw = c.bike.heading + this.lookOffset;
-      this.yaw += angleDiff(this.yaw, desiredYaw) * smoothFactor(cc.followSharpness, dt);
-    } else {
-      this.yaw += mouse.dx * 0.006;
-      this.lookOffset = 0;
+    // 視角只跟著右鍵拖曳轉動；騎車轉彎時視角不會自己轉（按 V 可一次轉到車後方）
+    this.yaw += mouse.dx * cc.rotateSpeed;
+    if (this.snapBehind) {
+      this.snapTarget = riding ? c.bike.heading : c.heading;
+      this.snapBehind = false;
+    }
+    if (this.snapTarget !== null) {
+      const d = angleDiff(this.yaw, this.snapTarget);
+      this.yaw += d * smoothFactor(8, dt);
+      if (Math.abs(d) < 0.01 || mouse.dx !== 0) this.snapTarget = null;
     }
 
     const dist = (riding ? cc.rideDistance : cc.walkDistance) * this.zoom;

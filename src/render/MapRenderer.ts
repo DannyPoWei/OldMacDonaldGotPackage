@@ -149,8 +149,10 @@ export class MapRenderer {
           else {
             for (let a = a0 + 8; a < a1 - 6; a += 24) this.arrow(b, r, a, r.oneWay);
           }
-          line(r, a0, a1, -(hw - 0.4), 0.12, C.white);
-          line(r, a0, a1, hw - 0.4, 0.12, C.white);
+          // 白色邊線：路緣石到邊線之間是機車停車區
+          const edge = hw - CONFIG.map.parkingDepth;
+          line(r, a0, a1, -edge, 0.12, C.white);
+          line(r, a0, a1, edge, 0.12, C.white);
         } else {
           line(r, a0, a1, -0.15, 0.12, C.yellow);
           line(r, a0, a1, 0.15, 0.12, C.yellow);
@@ -170,13 +172,14 @@ export class MapRenderer {
     }
     for (const s of this.map.stopLines) b.boxRect(s.x0, s.z0, s.x1, s.z1, y, th, C.white);
     for (const s of this.map.redLines) b.boxRect(s.x0, s.z0, s.x1, s.z1, y, th + 0.005, C.red);
-    for (const p of this.map.parking) {
-      const r = p.rect;
-      const t = 0.08;
-      b.boxRect(r.x0, r.z0, r.x1, r.z0 + t, y, th, C.white);
-      b.boxRect(r.x0, r.z1 - t, r.x1, r.z1, y, th, C.white);
-      b.boxRect(r.x0, r.z0, r.x0 + t, r.z1, y, th, C.white);
-      b.boxRect(r.x1 - t, r.z0, r.x1, r.z1, y, th, C.white);
+    // 機車停車格：短邊對齊白色邊線與路緣，長邊與相鄰格子共用
+    const sw = CONFIG.map.parkingSpotWidth;
+    for (const row of this.map.parkingRows) {
+      const c0 = Math.min(row.curb, row.line), c1 = Math.max(row.curb, row.line);
+      for (let a = row.a0; a <= row.a1 + 0.01; a += sw) {
+        if (row.axis === 'x') b.boxRect(a - 0.05, c0, a + 0.05, c1, y, th, C.white);
+        else b.boxRect(c0, a - 0.05, c1, a + 0.05, y, th, C.white);
+      }
     }
 
     // 機車待轉格（台灣特色）：每個路口右前方的白框

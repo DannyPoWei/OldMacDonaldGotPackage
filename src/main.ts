@@ -59,10 +59,17 @@ function boot() {
   input.onKey = (code) => {
     if (code === 'KeyM') bigmapWrap.classList.toggle('show');
     if (code === 'KeyC') rig.topDown = !rig.topDown;
+    if (code === 'KeyV') rig.snapBehind = true;
+    if (code === 'Equal' || code === 'NumpadAdd') minimap.zoom(0.8);
+    if (code === 'Minus' || code === 'NumpadSubtract') minimap.zoom(1.25);
     if (code === 'Escape' || code === 'F1') help.classList.toggle('show');
     if (code === 'KeyN') audio.muted = !audio.muted;
   };
   help.addEventListener('click', () => help.classList.remove('show'));
+  const mmWrap = document.getElementById('minimap-wrap')!;
+  mmWrap.addEventListener('wheel', (e) => { e.preventDefault(); minimap.zoom(e.deltaY > 0 ? 1.15 : 0.87); }, { passive: false });
+  document.getElementById('mm-in')!.addEventListener('click', () => { minimap.zoom(0.8); canvas.focus(); });
+  document.getElementById('mm-out')!.addEventListener('click', () => { minimap.zoom(1.25); canvas.focus(); });
 
   const begin = () => {
     if (started) return;
@@ -100,7 +107,7 @@ function boot() {
       rig.shake = 1;
       audio.bump();
     }
-    rig.update(me, Math.min(frameDt, 0.1), input.consumeMouse(), input.isDragging);
+    rig.update(me, Math.min(frameDt, 0.1), input.consumeMouse());
     lights.update(snap.time);
     hud.update(me, snap.time, engine.getFps());
     minimap.drawMini(me, snap.couriers, snap.time);

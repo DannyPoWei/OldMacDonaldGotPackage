@@ -28,13 +28,16 @@ export class InputManager {
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.keys.clear());
 
+    // 只有「右鍵拖曳」可以轉視角
     canvas.addEventListener('pointerdown', (e) => {
+      if (e.button !== 2) return;
       this.dragging = true;
       canvas.setPointerCapture(e.pointerId);
     });
     canvas.addEventListener('pointerup', (e) => {
+      if (e.button !== 2) return;
       this.dragging = false;
-      canvas.releasePointerCapture(e.pointerId);
+      if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
     });
     canvas.addEventListener('pointermove', (e) => {
       if (!this.dragging) return;

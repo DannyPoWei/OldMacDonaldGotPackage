@@ -19,12 +19,16 @@
         <div class="row boost"><span>衝刺</span><div class="bar"><div id="hud-boost-fill"></div></div></div>
         <div class="row warn" id="hud-warn"></div>
       </div>
-      <canvas id="minimap" width="220" height="220"></canvas>
+      <div id="minimap-wrap">
+        <canvas id="minimap" width="220" height="220"></canvas>
+        <button id="mm-in" title="拉近（+）">＋</button>
+        <button id="mm-out" title="拉遠（−）">－</button>
+      </div>
       <div id="hint"></div>
       <div id="progress"><div id="progress-fill"></div></div>
       <div id="keys">
-        <b>WASD</b> 移動　<b>Shift</b> 衝刺　<b>F</b> 上下車　<b>H</b> 喇叭　<b>滑鼠拖曳</b> 轉視角　<b>滾輪</b> 遠近
-        　<b>C</b> 俯瞰　<b>M</b> 全地圖　<b>N</b> 靜音　<b>Esc</b> 說明
+        <b>WASD</b> 移動　<b>Shift</b> 衝刺　<b>F</b> 上下車　<b>H</b> 喇叭　<b>右鍵拖曳</b> 轉視角　<b>V</b> 轉到後方　<b>滾輪</b> 遠近
+        　<b>+ / −</b> 小地圖縮放　<b>C</b> 俯瞰　<b>M</b> 全地圖　<b>Esc</b> 說明
       </div>
       <div id="hud-fps"></div>
       <div id="stage-tag">第 1 階段試玩版：地圖・紅綠燈・機車</div>
@@ -41,14 +45,16 @@
           <tr><td>Shift</td><td>衝刺（騎車有能量條，步行是小跑步）</td></tr>
           <tr><td>F</td><td>上下機車（騎車時會先自動減速，上下車各要 1 秒）</td></tr>
           <tr><td>H</td><td>按喇叭</td></tr>
-          <tr><td>滑鼠拖曳</td><td>轉動視角（騎車時放開會自動轉回車後）</td></tr>
+          <tr><td>右鍵拖曳</td><td>轉動視角（騎車轉彎時視角不會跟著轉）</td></tr>
+          <tr><td>V</td><td>視角轉到機車（或人）後方</td></tr>
+          <tr><td>+ / −</td><td>小地圖拉近 / 拉遠（也可以在小地圖上用滾輪或按旁邊的按鈕）</td></tr>
           <tr><td>滾輪</td><td>拉近 / 拉遠</td></tr>
           <tr><td>C</td><td>切換高空俯瞰</td></tr>
           <tr><td>M</td><td>全地圖</td></tr>
           <tr><td>N</td><td>靜音</td></tr>
           <tr><td>手把</td><td>左類比移動、RT 衝刺、LB 上下車、B 喇叭、右類比轉視角</td></tr>
         </table>
-        <p>這一版只有地圖、紅綠燈和機車，還不能送貨或被抓。左上角的「⚠」只是預告哪些行為之後會被檢舉。</p>
+        <p>這一版只有地圖、紅綠燈和機車，還不能送貨或被抓。左上角的「⚠」會顯示正在發生的違規：逆向（含跨越雙黃線）、超速、騎上人行道、沒停在機車格（3 秒成立）、停在紅線旁（1 秒就成立）。第 3 階段起被路人看到才會報警。</p>
         <p class="muted">點一下或按 Esc 關閉</p>
       </div>
     </div>
@@ -60,7 +66,7 @@
         <ul>
           <li><b>WASD</b> 騎車 / 走路，<b>Shift</b> 衝刺</li>
           <li><b>F</b> 上下機車，<b>H</b> 喇叭</li>
-          <li><b>滑鼠拖曳</b> 轉視角，<b>M</b> 全地圖，<b>C</b> 俯瞰</li>
+          <li><b>右鍵拖曳</b> 轉視角，<b>V</b> 轉到後方，<b>M</b> 全地圖</li>
         </ul>
         <button id="start-btn">開始騎車（Enter）</button>
         <p class="muted">建議使用桌機的 Chrome、Edge 或 Firefox</p>

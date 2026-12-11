@@ -3,6 +3,7 @@ import { clamp, angleDiff } from '../core/math';
 import type { MapData } from '../map/MapData';
 import { resolveCircle } from './collision';
 import type { PlayerInput } from './types';
+import { createTracker, stepViolations, type ViolationTracker } from './Violations';
 
 export type CourierMode = 'ride' | 'walk' | 'mounting' | 'dismounting';
 
@@ -42,6 +43,7 @@ export interface CourierState {
   horn: boolean;
   /** 本幀是否撞到東西（給畫面震動、音效） */
   bumped: number;
+  violations: ViolationTracker;
 }
 
 export function createCourier(id: string, name: string, color: string, x: number, z: number, heading: number): CourierState {
@@ -54,6 +56,7 @@ export function createCourier(id: string, name: string, color: string, x: number
     lastToggleCount: 0,
     horn: false,
     bumped: 0,
+    violations: createTracker(),
   };
 }
 
@@ -125,6 +128,8 @@ export function stepCourier(c: CourierState, input: PlayerInput, map: MapData, d
 
   const targetY = map.groundHeightAt(c.x, c.z);
   c.y += (targetY - c.y) * Math.min(1, dt * 15);
+
+  stepViolations(c, map, dt);
 }
 
 function brakeBike(c: CourierState, map: MapData, dt: number) {

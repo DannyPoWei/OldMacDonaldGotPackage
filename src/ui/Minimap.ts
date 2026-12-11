@@ -11,12 +11,20 @@ export class Minimap {
   private base: HTMLCanvasElement;
   private scale = 2; // 每公尺幾像素
   private half: number;
+  /** 小地圖顯示的範圍（公尺，直徑） */
+  viewMeters = CONFIG.minimap.defaultMeters;
 
   constructor(private map: MapData, private mini: HTMLCanvasElement, private big: HTMLCanvasElement) {
     this.half = CONFIG.map.halfSize + 15;
     this.base = document.createElement('canvas');
     this.base.width = this.base.height = this.half * 2 * this.scale;
     this.drawBase();
+  }
+
+  /** 縮放小地圖：factor < 1 拉近、> 1 拉遠 */
+  zoom(factor: number) {
+    const mm = CONFIG.minimap;
+    this.viewMeters = Math.min(mm.maxMeters, Math.max(mm.minMeters, this.viewMeters * factor));
   }
 
   private toPx(x: number, z: number): [number, number] {
@@ -115,8 +123,7 @@ export class Minimap {
     const cv = this.mini;
     const ctx = cv.getContext('2d')!;
     const W = cv.width;
-    const viewMeters = 180;
-    const k = W / (viewMeters * this.scale);
+    const k = W / (this.viewMeters * this.scale);
     ctx.clearRect(0, 0, W, W);
     ctx.save();
     ctx.beginPath();
@@ -141,6 +148,8 @@ export class Minimap {
     ctx.font = 'bold 14px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('N', W / 2, 16);
+    ctx.font = '11px sans-serif';
+    ctx.fillText(`${Math.round(this.viewMeters)} m`, W / 2, W - 10);
   }
 
   drawBig(me: CourierState, all: CourierState[], time: number) {

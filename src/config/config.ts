@@ -14,6 +14,8 @@ export interface GameConfig {
     mainRoadLines: number[];
     mainRoadWidth: number;
     minorRoadWidth: number;
+    parkingDepth: number;
+    parkingSpotWidth: number;
     sidewalkWidth: number;
     crosswalkWidth: number;
     blockHeight: number;
@@ -30,11 +32,16 @@ export interface GameConfig {
     boostMultiplier: number; boostSeconds: number; boostRechargeSeconds: number;
     radius: number; mountSeconds: number; mountRange: number; dismountMaxSpeed: number;
   };
+  violations: {
+    wrongWaySec: number; sidewalkSec: number; speedingSec: number; speedingOverRatio: number;
+    illegalParkingSec: number; redLineParkingSec: number; redLineDistance: number;
+  };
   walk: { speed: number; sprintMultiplier: number; radius: number; acceleration: number };
   camera: {
     rideDistance: number; rideHeight: number; walkDistance: number; walkHeight: number;
-    followSharpness: number; minZoom: number; maxZoom: number; topDownHeight: number; fov: number;
+    followSharpness: number; minZoom: number; maxZoom: number; topDownHeight: number; fov: number; rotateSpeed: number;
   };
+  minimap: { defaultMeters: number; minMeters: number; maxMeters: number };
 }
 
 /** 遊戲設定（來自 gameConfig.json）。程式其他地方一律從這裡讀數值，不要寫死。 */

@@ -64,6 +64,19 @@ export interface SpeedZone { rect: Rect; limitKmh: number; name: string }
 
 export interface ParkingSpot { rect: Rect; axis: 'x' | 'z' }
 
+/** 一排相連的機車停車格（畫面用） */
+export interface ParkingRow {
+  roadId: number;
+  axis: 'x' | 'z';
+  side: -1 | 1;
+  a0: number;
+  a1: number;
+  /** 路緣石位置（橫跨道路方向的座標） */
+  curb: number;
+  /** 白色邊線位置 */
+  line: number;
+}
+
 export interface Landmark { name: string; x: number; z: number; heading: number }
 
 /** 路面種類（用於之後的違規判定，例如騎上人行道）。 */
@@ -105,6 +118,7 @@ export class MapData {
   readonly stopLines: Rect[] = [];
   readonly redLines: Rect[] = [];
   readonly parking: ParkingSpot[] = [];
+  readonly parkingRows: ParkingRow[] = [];
   readonly speedZones: SpeedZone[] = [];
   readonly landmarks: Landmark[] = [];
   /** 不能穿過的東西（建築、水、地圖邊界、樹幹） */
@@ -454,24 +468,36 @@ export class MapData {
       }
     }
 
-    // 次要道路兩側的機車停車格（避開路口附近）
+    // 次要道路兩側的機車停車格：路緣石到白色邊線之間，格子一格接一格相連
+    const depth = m.parkingDepth;
+    const sw = m.parkingSpotWidth;
     for (const r of this.roads) {
       if (r.kind !== 'minor') continue;
       const hw = r.width / 2;
       const crossers = this.roads.filter(
         (o) => o.kind === 'minor' && o.axis !== r.axis && o.from <= r.center && o.to >= r.center,
       );
-      for (const side of [-1, 1]) {
-        for (let a = r.from + 10; a < r.to - 10; a += 1.4) {
-          if (crossers.some((c) => Math.abs(c.center - a) < c.width / 2 + 8)) continue;
-          const segIndex = Math.floor((a - r.from) / 30);
-          if (segIndex % 2 === 1) continue; // 一段有、一段沒有
-          const c0 = r.center + side * (hw - 2.0);
-          const c1 = r.center + side * (hw - 0.15);
-          this.parking.push({
-            rect: r.axis === 'x' ? rect(a, c0, a + 1.2, c1) : rect(c0, a, c1, a + 1.2),
-            axis: r.axis,
-          });
+      for (const side of [-1, 1] as const) {
+        // 每 30 公尺一段，一段有格子、一段沒有（沒有的那段停車就算違停）
+        for (let seg = r.from + 10; seg < r.to - 10; seg += 60) {
+          let a0 = seg;
+          let a1 = Math.min(seg + 30, r.to - 10);
+          for (const c of crossers) {
+            const c0 = c.center - c.width / 2 - 6, c1 = c.center + c.width / 2 + 6;
+            if (c1 <= a0 || c0 >= a1) continue;
+            if (c0 - a0 > a1 - c1) a1 = c0; else a0 = c1;
+          }
+          const n = Math.floor((a1 - a0) / sw);
+          if (n < 3) continue;
+          const row: ParkingRow = { roadId: r.id, axis: r.axis, side, a0, a1: a0 + n * sw, curb: r.center + side * hw, line: r.center + side * (hw - depth) };
+          this.parkingRows.push(row);
+          for (let i = 0; i < n; i++) {
+            const s0 = a0 + i * sw, s1 = s0 + sw;
+            this.parking.push({
+              rect: r.axis === 'x' ? rect(s0, row.line, s1, row.curb) : rect(row.line, s0, row.curb, s1),
+              axis: r.axis,
+            });
+          }
         }
       }
     }
@@ -553,6 +579,60 @@ export class MapData {
       }
     }
     return this.roadAt(x, z)?.speedLimitKmh ?? null;
+  }
+
+  /** 是否在紅綠燈路口的範圍內（含斑馬線） */
+  inIntersection(x: number, z: number, pad = CONFIG.map.crosswalkWidth): boolean {
+    for (const it of this.intersections) {
+      const h = it.halfWidth + pad;
+      if (Math.abs(x - it.x) <= h && Math.abs(z - it.z) <= h) return true;
+    }
+    return false;
+  }
+
+  /**
+   * 這個位置、這個行進方向是不是逆向。
+   * 雙向道路靠右行駛（台灣）：東行走南半邊、北上走東半邊；單行道只能往箭頭方向。
+   * 回傳 null 表示不在道路上或在路口裡（不判定）。
+   */
+  wrongWayAt(x: number, z: number, dirX: number, dirZ: number): { wrong: boolean; road: Road } | null {
+    if (this.inIntersection(x, z)) return null;
+    const s = this.surfaceAt(x, z);
+    if (s !== Surface.Road && s !== Surface.Crosswalk) return null;
+    const r = this.roadAt(x, z);
+    if (!r) return null;
+    const along = r.axis === 'x' ? dirX : dirZ;
+    if (Math.abs(along) < 0.3) return { wrong: false, road: r };
+    const moving = Math.sign(along);
+    let expected: number;
+    if (r.oneWay !== 0) expected = r.oneWay;
+    else {
+      const side = r.axis === 'x' ? Math.sign(z - r.center) : Math.sign(x - r.center);
+      if (side === 0) return { wrong: false, road: r };
+      expected = r.axis === 'x' ? -side : side;
+    }
+    return { wrong: moving !== expected, road: r };
+  }
+
+  /** 是否停在機車停車格內 */
+  inParkingSpot(x: number, z: number, tolerance = 0.25): boolean {
+    for (const p of this.parking) {
+      const r = p.rect;
+      if (x >= r.x0 - tolerance && x <= r.x1 + tolerance && z >= r.z0 - tolerance && z <= r.z1 + tolerance) return true;
+    }
+    return false;
+  }
+
+  /** 與最近紅線的距離 */
+  distanceToRedLine(x: number, z: number): number {
+    let best = Infinity;
+    for (const r of this.redLines) {
+      const dx = Math.max(r.x0 - x, 0, x - r.x1);
+      const dz = Math.max(r.z0 - z, 0, z - r.z1);
+      const d = Math.hypot(dx, dz);
+      if (d < best) best = d;
+    }
+    return best;
   }
 
   zoneAt(x: number, z: number): Zone | null {
