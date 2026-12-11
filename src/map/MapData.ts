@@ -137,6 +137,8 @@ export class MapData {
   readonly obstacles: Rect[] = [];
 
   warehouseSpawn = { x: 0, z: 0, heading: 0 };
+  /** 拖吊場：地圖西北角（工業區）的空地，被拖走的機車放這裡 */
+  towYard = { rect: rect(0, 0, 0, 0), bikeX: 0, bikeZ: 0, bikeHeading: 0 };
   policeSpawn = { x: 0, z: 0, heading: 0 };
 
   // 路面網格（1 公尺一格）
@@ -157,6 +159,7 @@ export class MapData {
 
     this.buildRoadNetwork(rng);
     this.buildZones(rng);
+    this.buildTowYard();
     this.buildRoadDetails();
     this.buildDeliveryPoints(rng);
     this.buildBoundary();
@@ -284,6 +287,27 @@ export class MapData {
         case 'nightStalls': this.buildStalls(inner, rng, b.zone); break;
         default: this.buildPerimeter(inner, b.zone, rng); break;
       }
+    }
+  }
+
+  /** 在最西北角的街廓清出一塊空地當拖吊場（把壓到的建築、樹拿掉） */
+  private buildTowYard() {
+    let blk = this.blocks[0];
+    for (const b of this.blocks) if (b.rect.z1 - b.rect.x0 > blk.rect.z1 - blk.rect.x0) blk = b;
+    const sw = CONFIG.map.sidewalkWidth;
+    const x0 = blk.rect.x0 + sw, z1 = blk.rect.z1 - sw;
+    const r = rect(x0, z1 - 16, x0 + 22, z1);
+    this.towYard = { rect: r, bikeX: x0 + 11, bikeZ: z1 - 8, bikeHeading: 0 };
+    const overlap = (o: Rect) => o.x0 < r.x1 + 1 && o.x1 > r.x0 - 1 && o.z0 < r.z1 + 1 && o.z1 > r.z0 - 1;
+    const removed = this.buildings.filter((b) => overlap(b.rect));
+    for (let i = this.buildings.length - 1; i >= 0; i--) if (overlap(this.buildings[i].rect)) this.buildings.splice(i, 1);
+    for (let i = this.obstacles.length - 1; i >= 0; i--) {
+      const o = this.obstacles[i];
+      if (overlap(o) && (removed.some((b) => b.rect === o) || o.x1 - o.x0 < 1)) this.obstacles.splice(i, 1);
+    }
+    for (let i = this.trees.length - 1; i >= 0; i--) {
+      const t = this.trees[i];
+      if (t.x > r.x0 - 1 && t.x < r.x1 + 1 && t.z > r.z0 - 1 && t.z < r.z1 + 1) this.trees.splice(i, 1);
     }
   }
 

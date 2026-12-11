@@ -3,6 +3,8 @@ import { CONFIG } from '../config/config';
 import type { MapData } from '../map/MapData';
 import type { CourierState } from '../sim/Courier';
 import type { Order } from '../sim/Orders';
+import type { Case } from '../sim/Enforcement';
+import { VIOLATIONS } from '../sim/Violations';
 import { MeshBatcher, hex } from './MeshBatcher';
 
 export interface MarkerSpec {
@@ -12,6 +14,24 @@ export interface MarkerSpec {
   kind: 'pickup' | 'dropoff';
   /** 光柱上方的文字 */
   label: string;
+  /** 不是取送貨點的標示（報案圈、拖吊場）：直接給位置與地上圓圈半徑 */
+  pos?: { x: number; z: number };
+  ringRadius?: number;
+}
+
+/** 警察：報案地點（圈的位置固定在報案當下）；顯示時間到就不畫 */
+export function caseMarkers(cases: Case[], couriers: CourierState[], time: number): MarkerSpec[] {
+  const out: MarkerSpec[] = [];
+  for (const k of cases) {
+    if (k.showUntil < time) continue;
+    const who = couriers.find((c) => c.id === k.offenderId)?.name ?? '?';
+    out.push({
+      key: `case${k.id}`, pointId: -k.id, color: k.repeat ? '#ff2d55' : '#ff3b30', kind: 'dropoff',
+      label: `🚨 ${VIOLATIONS[k.type].name}｜${who}${k.repeat ? '（累犯）' : ''}`,
+      pos: { x: k.x, z: k.z }, ringRadius: k.radius,
+    });
+  }
+  return out;
 }
 
 /** 依照本機玩家的訂單，算出要在地圖上標示哪些點。每件貨的取貨點與送貨點同一個顏色。 */
@@ -22,6 +42,10 @@ export function markersFor(me: CourierState, urgent: Order | null, map: MapData)
     out.push({ key: `d${o.id}`, pointId: o.dropoffId, color: o.color, kind: 'dropoff', label: `送｜${o.item} → ${map.points[o.dropoffId].name}` });
   }
   if (urgent) out.push({ key: `u${urgent.id}`, pointId: urgent.pickupId, color: urgent.color, kind: 'pickup', label: `🚨急件｜${urgent.item}` });
+  if (me.impounded) {
+    const y = map.towYard;
+    out.push({ key: 'towyard', pointId: -9999, color: '#f5a623', kind: 'dropoff', label: `🚚 拖吊場｜付 ${CONFIG.tow.fee} 分領車`, pos: { x: y.bikeX, z: y.bikeZ }, ringRadius: CONFIG.tow.yardRange });
+  }
   return out;
 }
 
@@ -70,8 +94,26 @@ export class MarkerView {
     return m;
   }
 
+  private posOf(spec: MarkerSpec) {
+    return spec.pos ?? this.map.points[spec.pointId];
+  }
+
+  /** 大範圍的報案圈：很淡，不然整片地面都變紅 */
+  private faint(color: string) {
+    const key = `faint-${color}`;
+    let m = this.mats.get(key);
+    if (!m) {
+      const base = this.mat(color);
+      const beam = base.beam.clone(`ringFaint-${color}`) as StandardMaterial;
+      beam.alpha = 0.1;
+      m = { beam, solid: base.solid };
+      this.mats.set(key, m);
+    }
+    return m.beam;
+  }
+
   private create(spec: MarkerSpec): Marker {
-    const p = this.map.points[spec.pointId];
+    const p = this.posOf(spec);
     const m = this.mat(spec.color);
     const root = new TransformNode(`marker-${spec.key}`, this.scene);
     root.position.set(p.x, CONFIG.map.blockHeight, p.z);
@@ -80,8 +122,8 @@ export class MarkerView {
     beam.parent = root;
     beam.position.y = 13;
     beam.isPickable = false;
-    const ring = MeshBuilder.CreateDisc(`ring-${spec.key}`, { radius: CONFIG.delivery.interactRange, tessellation: 32 }, this.scene);
-    ring.material = m.beam;
+    const ring = MeshBuilder.CreateDisc(`ring-${spec.key}`, { radius: spec.ringRadius ?? CONFIG.delivery.interactRange, tessellation: 48 }, this.scene);
+    ring.material = (spec.ringRadius ?? 0) > 6 ? this.faint(spec.color) : m.beam;
     ring.rotation.x = Math.PI / 2;
     ring.parent = root;
     ring.position.y = 0.05;
@@ -151,7 +193,7 @@ export class MarkerView {
       mk.icon.position.y = 4 + n * 1.5 + Math.sin(time * 3 + s.pointId) * 0.25;
       mk.icon.rotation.y = time * 2;
       // 文字牌在畫面上大小固定：遠的放大、近的縮小
-      const p = this.map.points[s.pointId];
+      const p = this.posOf(s);
       const dist = Math.hypot(p.x - camX, p.z - camZ);
       const sc = Math.min(4, Math.max(0.35, dist * 0.03));
       mk.label.scaling.setAll(sc);

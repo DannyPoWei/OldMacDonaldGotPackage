@@ -5,6 +5,9 @@ export class GameAudio {
   private engineGain: GainNode | null = null;
   private hornGain: GainNode | null = null;
   private master: GainNode | null = null;
+  private sirenOsc: OscillatorNode | null = null;
+  private sirenGain: GainNode | null = null;
+  private sirenPan: StereoPannerNode | null = null;
   muted = false;
 
   start() {
@@ -39,7 +42,38 @@ export class GameAudio {
     hf.type = 'lowpass';
     hf.frequency.value = 1800;
     this.hornGain.connect(hf).connect(this.master);
+
+    // 警笛：兩個音高來回（wail），音量與左右聲道跟著距離與方向
+    this.sirenOsc = ctx.createOscillator();
+    this.sirenOsc.type = 'triangle';
+    this.sirenOsc.frequency.value = 700;
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 0.55;
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.value = 260;
+    lfo.connect(lfoGain).connect(this.sirenOsc.frequency);
+    lfo.start();
+    this.sirenGain = ctx.createGain();
+    this.sirenGain.gain.value = 0;
+    this.sirenPan = ctx.createStereoPanner();
+    this.sirenOsc.connect(this.sirenGain).connect(this.sirenPan).connect(this.master);
+    this.sirenOsc.start();
   }
+
+  /** 警笛音量 0..1、左右 -1..1 */
+  siren(volume: number, pan: number) {
+    if (!this.ctx || !this.sirenGain || !this.sirenPan) return;
+    const t = this.ctx.currentTime;
+    this.sirenGain.gain.setTargetAtTime(volume * 0.16, t, 0.1);
+    this.sirenPan.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), t, 0.1);
+  }
+
+  /** 被檢舉：手機通知音 */
+  reported() { this.notes([988, 1319, 988, 1319], 0.09, 'square', 0.14); }
+  /** 開罰單：警察吹哨 */
+  whistle() { this.notes([2093, 2349, 2093], 0.12, 'sine', 0.22); }
+  /** 撞到路人：哎唷 */
+  ouch() { this.notes([660, 440, 330], 0.08, 'sawtooth', 0.15); }
 
   update(riding: boolean, speedRatio: number, boosting: boolean, horn: boolean) {
     if (!this.ctx || !this.engineOsc || !this.engineGain || !this.hornGain || !this.master) return;

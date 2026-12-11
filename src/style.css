@@ -135,3 +135,10 @@ small { opacity: 0.75; }
 .tag.hand { background: #ffd166; color: #222; }
 .tag.bike { background: rgba(255,255,255,0.2); }
 #progress-fill.wait { background: #4fc3ff; }
+#start-police { display: block; margin: 10px auto 0; font-size: 14px; padding: 6px 18px; border: 1px solid #bbb; border-radius: 999px;
+  background: #fff; color: #444; cursor: pointer; }
+#res-match { margin: 8px 0; font-size: 14px; color: #444; }
+/* 警笛波紋：越近越明顯（照顧關掉聲音的玩家） */
+#siren-fx { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.15s;
+  box-shadow: inset 0 0 90px 30px rgba(255, 40, 40, 0.55); }
+#siren-fx.blue { box-shadow: inset 0 0 90px 30px rgba(40, 110, 255, 0.55); }

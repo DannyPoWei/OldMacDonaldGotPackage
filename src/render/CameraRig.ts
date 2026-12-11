@@ -91,8 +91,10 @@ export class CameraRig {
       if (Math.abs(d) < 0.01 || mouse.dx !== 0) this.snapTarget = null;
     }
 
-    const dist = (riding ? cc.rideDistance : cc.walkDistance) * this.zoom;
-    const height = (riding ? cc.rideHeight : cc.walkHeight) * this.zoom;
+    // 警車比較大，鏡頭拉遠一點
+    const carK = riding && c.role === 'police' ? 1.35 : 1;
+    const dist = (riding ? cc.rideDistance : cc.walkDistance) * this.zoom * carK;
+    const height = (riding ? cc.rideHeight : cc.walkHeight) * this.zoom * carK;
     const tgt = new Vector3(c.x, c.y + (riding ? 1.3 : 1.2), c.z);
 
     let desired: Vector3;

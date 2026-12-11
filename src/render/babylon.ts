@@ -21,5 +21,7 @@ import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder'
 import { CreatePlane } from '@babylonjs/core/Meshes/Builders/planeBuilder';
 import { CreateDisc } from '@babylonjs/core/Meshes/Builders/discBuilder';
 import '@babylonjs/core/Meshes/Builders/icoSphereBuilder';
+import '@babylonjs/core/Meshes/instancedMesh';
+export { InstancedMesh } from '@babylonjs/core/Meshes/instancedMesh';
 
 export const MeshBuilder = { CreateBox, CreateSphere, CreateCylinder, CreatePlane, CreateDisc };

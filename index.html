@@ -26,12 +26,10 @@
       </div>
       <div id="hint"></div>
       <div id="progress"><div id="progress-fill"></div></div>
-      <div id="keys">
-        <b>WASD</b> 移動　<b>Shift</b> 衝刺　<b>E</b> 取貨／交貨（按住）　<b>F</b> 上下車　<b>H</b> 喇叭　<b>右鍵拖曳</b> 轉視角　<b>V</b> 轉到後方　<b>滾輪</b> 遠近
-        　<b>+ / −</b> 小地圖　<b>Tab</b> 訂單板　<b>M</b> 全地圖　<b>Esc</b> 說明
-      </div>
+      <div id="keys"></div>
       <div id="hud-fps"></div>
-      <div id="stage-tag">第 2 階段試玩版：送貨玩法 <span class="app-version"></span></div>
+      <div id="stage-tag">第 3 階段試玩版：違規與警察 <span class="app-version"></span></div>
+      <div id="siren-fx"></div>
       <div id="roundbar">
         <span id="rt-timer">6:00</span>
         <span class="rt-score-wrap">分數 <span id="rt-score">0</span></span>
@@ -45,13 +43,14 @@
     <div id="intro"><div class="card intro-card">
       <div class="boss">👴</div>
       <div><div class="boss-name">王老先生</div><div id="intro-line"></div>
-      <div class="intro-rule">本局 6 分鐘｜到光柱按住 E 取貨，送到同色光柱，下車按門鈴交貨｜第 2 分鐘起有急件｜最後 60 秒分數 ×1.5</div></div>
+      <div class="intro-rule" id="intro-rule"></div></div>
     </div></div>
 
     <div id="results"><div class="card">
       <h2>本局結算</h2>
       <div class="res-score"><span id="res-score">0</span> 分</div>
       <div id="res-title"></div>
+      <div id="res-match"></div>
       <table id="res-stats"></table>
       <button id="results-btn">再玩一局（Enter）</button>
     </div></div>
@@ -79,7 +78,8 @@
           <tr><td>手把</td><td>左類比移動、RT 衝刺、LB 上下車、B 喇叭、右類比轉視角</td></tr>
         </table>
         <p><b>送貨規則：</b>每件貨有自己的顏色，取貨點和送貨點的光柱同色，光柱上會寫貨名和目的地。到了目的地要<b>下車把貨拿過去</b>（下車時會自動拿起要送到附近的貨，也可以在機車旁按住 E 拿貨），按住 E 按門鈴，等警衛或收件人出來（隨機幾秒，要在原地等）。步行最多拿 3 單位，空手可以硬搬一件重件。貨越重分數越高、騎越慢：小件 80、中件 170、大件 270、重件 380 分。機車載超過 4 單位就是超載（最多 8）。在建議時間內送達有最多 25% 準時獎勵；紅色急件分數 ×2 但限時；最後 60 秒尖峰時段分數 ×1.5。</p>
-        <p>這一版還沒有警察。左上角的「⚠」會顯示正在發生的違規（超載、逆向、超速、騎上人行道、違停），第 3 階段起被路人看到才會報警。</p>
+        <p><b>違規與警察：</b>闖紅燈、逆向、超載、超速、騎上人行道、撞到路人、違規停車、亂穿越馬路。違規被 25 公尺內看得到你的路人發現，路人頭上會出現紅色驚嘆號、拿出手機，幾秒後報警（在那之前跑出他的視線就沒事）。報案後警察的小地圖會出現紅圈。被警察追到 5 公尺內、按住 2 秒就會被開罰單：扣罰款、身上的貨被扣押，之後有 20 秒保護時間。違停被檢舉，拖吊車會出發（紅線 20 秒、其他 40 秒），車子被拖走要到西北角的拖吊場付 100 分領車。</p>
+        <p><b>當警察：</b>H 開關警笛（開了比較快）。看報案清單和小地圖紅圈去抓人，追到被報案的送貨員 5 公尺內按住 E 開單；對方下車走路時，你也要下車才能開單。沒有待處理案件時每秒 +2 分。</p>
         <p class="muted">點一下或按 Esc 關閉</p>
       </div>
     </div>
@@ -87,15 +87,17 @@
     <div id="start">
       <div class="card">
         <h1>王老先生有快遞</h1>
-        <p class="sub">第 2 階段試玩版：6 分鐘內幫王老先生送最多貨、賺最多分！</p>
+        <p class="sub">第 3 階段試玩版：一局送貨、一局當警察，兩局加總比分數！</p>
         <ul>
           <li><b>WASD</b> 騎車 / 走路，<b>Shift</b> 衝刺</li>
           <li><b>E</b>（按住）取貨、按門鈴交貨，<b>F</b> 上下機車</li>
           <li>到目的地要停好車、下車把貨拿過去，等收件人出來</li>
-          <li>貨越重分數越高、騎越慢；超過 4 單位就是超載</li>
+          <li>違規被路人看到會報警，警察會來開罰單；違停會被拖吊</li>
+          <li>當警察：<b>H</b> 開關警笛，追到被報案的人按住 <b>E</b> 開單</li>
           <li><b>右鍵拖曳</b> 轉視角，<b>V</b> 轉到後方，<b>M</b> 全地圖</li>
         </ul>
-        <button id="start-btn">開始騎車（Enter）</button>
+        <button id="start-btn">開始：第 1 局送貨（Enter）</button>
+        <button id="start-police" class="secondary">直接當警察（測試用）</button>
         <p class="muted">建議使用桌機的 Chrome、Edge 或 Firefox</p>
         <p class="version">版本 <span class="app-version"></span></p>
       </div>

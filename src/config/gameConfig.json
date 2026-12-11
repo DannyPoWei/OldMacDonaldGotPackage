@@ -1,16 +1,19 @@
 {
   "_說明": "所有可調參數集中在這裡。單位：公尺、秒、公尺/秒，速限是 km/h。",
-
   "sim": {
     "tickRate": 60,
     "maxStepsPerFrame": 5
   },
-
   "map": {
     "seed": 20261211,
     "halfSize": 300,
     "groundHalfSize": 560,
-    "mainRoadLines": [-285, -95, 95, 285],
+    "mainRoadLines": [
+      -285,
+      -95,
+      95,
+      285
+    ],
     "mainRoadWidth": 12,
     "minorRoadWidth": 10,
     "parkingDepth": 2,
@@ -18,24 +21,42 @@
     "sidewalkWidth": 3,
     "crosswalkWidth": 3.5,
     "blockHeight": 0.15,
-    "minorRoadFractionRange": [0.38, 0.62],
+    "minorRoadFractionRange": [
+      0.38,
+      0.62
+    ],
     "oneWayChance": 0.35,
-    "speedLimitKmh": { "ring": 50, "main": 50, "minor": 40, "school": 30 },
+    "speedLimitKmh": {
+      "ring": 50,
+      "main": 50,
+      "minor": 40,
+      "school": 30
+    },
     "redLineLengthFromIntersection": 22,
     "zones": [
-      ["industrial", "river", "residential"],
-      ["market", "center", "school"],
-      ["nightmarket", "temple", "park"]
+      [
+        "industrial",
+        "river",
+        "residential"
+      ],
+      [
+        "market",
+        "center",
+        "school"
+      ],
+      [
+        "nightmarket",
+        "temple",
+        "park"
+      ]
     ]
   },
-
   "trafficLight": {
     "greenSec": 12,
     "yellowSec": 3,
     "allRedSec": 1,
     "offsetStepSec": 4
   },
-
   "bike": {
     "maxSpeed": 15,
     "reverseMaxSpeed": 4,
@@ -59,25 +80,64 @@
     "crashBikeThrow": 7,
     "dismountMaxSpeed": 1.5
   },
-
   "violations": {
-    "_說明": "違規要持續多久才成立（秒）。第 1 階段只在畫面上預告，第 3 階段接上路人報警。",
+    "_說明": "違規要持續多久才成立（秒），以及每種違規的罰款（被開單時扣分）。",
     "wrongWaySec": 2,
     "sidewalkSec": 1,
     "speedingSec": 1,
     "speedingOverRatio": 1.2,
     "illegalParkingSec": 3,
     "redLineParkingSec": 1,
-    "redLineDistance": 1.5
+    "redLineDistance": 1.5,
+    "jaywalkSec": 1
   },
-
   "cargo": {
     "_說明": "貨物等級：重量單位與送達基本分",
     "tiers": [
-      { "weight": 1, "base": 80, "name": "小件", "examples": ["信件", "手搖飲", "雞排", "便當"] },
-      { "weight": 2, "base": 170, "name": "中件", "examples": ["紙箱", "電鍋", "一袋米", "鳳梨酥禮盒"] },
-      { "weight": 3, "base": 270, "name": "大件", "examples": ["電風扇", "一箱水", "神明桌燈", "嬰兒車"] },
-      { "weight": 4, "base": 380, "name": "重件", "examples": ["冰箱", "西瓜一籃", "瓦斯桶", "按摩椅"] }
+      {
+        "weight": 1,
+        "base": 80,
+        "name": "小件",
+        "examples": [
+          "信件",
+          "手搖飲",
+          "雞排",
+          "便當"
+        ]
+      },
+      {
+        "weight": 2,
+        "base": 170,
+        "name": "中件",
+        "examples": [
+          "紙箱",
+          "電鍋",
+          "一袋米",
+          "鳳梨酥禮盒"
+        ]
+      },
+      {
+        "weight": 3,
+        "base": 270,
+        "name": "大件",
+        "examples": [
+          "電風扇",
+          "一箱水",
+          "神明桌燈",
+          "嬰兒車"
+        ]
+      },
+      {
+        "weight": 4,
+        "base": 380,
+        "name": "重件",
+        "examples": [
+          "冰箱",
+          "西瓜一籃",
+          "瓦斯桶",
+          "按摩椅"
+        ]
+      }
     ],
     "bikeLegalLoad": 4,
     "bikeMaxLoad": 8,
@@ -86,15 +146,29 @@
     "walkMaxLoad": 3,
     "walkSlowPerUnit": 0.15
   },
-
   "delivery": {
-    "pointsPerZone": [4, 3],
+    "pointsPerZone": [
+      4,
+      3
+    ],
     "interactRange": 3,
     "interactHoldSec": 1,
-    "recipientWaitSec": [4, 12],
+    "recipientWaitSec": [
+      4,
+      12
+    ],
     "guardChance": 0.4,
     "handGrabRadius": 35,
-    "orderColors": ["#3fa9f5", "#36c46b", "#b07cff", "#ffd23f", "#ff6fb5", "#2ad4c8", "#9be15d", "#c98b5b"],
+    "orderColors": [
+      "#3fa9f5",
+      "#36c46b",
+      "#b07cff",
+      "#ffd23f",
+      "#ff6fb5",
+      "#2ad4c8",
+      "#9be15d",
+      "#c98b5b"
+    ],
     "urgentColor": "#ff3b30",
     "boardSize": 3,
     "minTripDistance": 110,
@@ -107,23 +181,30 @@
     "urgentTimeFactor": 0.8,
     "rushHourSec": 60,
     "rushHourMultiplier": 1.5,
-    "heavyZoneWeights": [0.1, 0.2, 0.35, 0.35],
-    "normalZoneWeights": [0.4, 0.35, 0.17, 0.08]
+    "heavyZoneWeights": [
+      0.1,
+      0.2,
+      0.35,
+      0.35
+    ],
+    "normalZoneWeights": [
+      0.4,
+      0.35,
+      0.17,
+      0.08
+    ]
   },
-
   "round": {
     "introSec": 5,
     "countdownSec": 3,
     "playSec": 360
   },
-
   "walk": {
     "speed": 5,
     "sprintMultiplier": 1.3,
     "radius": 0.35,
     "acceleration": 30
   },
-
   "camera": {
     "rideDistance": 9,
     "rideHeight": 4.2,
@@ -136,10 +217,102 @@
     "fov": 1.0,
     "rotateSpeed": 0.006
   },
-
   "minimap": {
     "defaultMeters": 180,
     "minMeters": 60,
     "maxMeters": 500
+  },
+  "fines": {
+    "overload": 150,
+    "wrongWay": 150,
+    "redLight": 150,
+    "speeding": 100,
+    "sidewalk": 100,
+    "hitPedestrian": 100,
+    "redLineParking": 100,
+    "illegalParking": 50,
+    "jaywalk": 50
+  },
+  "report": {
+    "_說明": "路人報警：目擊範圍、報警倒數（依嚴重度）、警察小地圖上的圓圈大小與顯示秒數",
+    "witnessRange": 25,
+    "cancelExtraRange": 15,
+    "maxWitnesses": 3,
+    "delaySec": {
+      "high": 2,
+      "medium": 2.5,
+      "low": 3
+    },
+    "circleRadius": {
+      "high": 10,
+      "medium": 20,
+      "low": 35
+    },
+    "showSec": {
+      "high": 20,
+      "medium": 15,
+      "low": 10
+    },
+    "caseExpireSec": 60,
+    "repeatWindowSec": 10
+  },
+  "police": {
+    "_說明": "警車與取締",
+    "carMaxSpeed": 16.5,
+    "carAcceleration": 10,
+    "carTurnRate": 2.0,
+    "carRadius": 1.1,
+    "sirenSpeedBonus": 0.2,
+    "ticketRange": 5,
+    "ticketBreakRange": 8,
+    "ticketHoldSec": 2,
+    "ticketFreezeSec": 3,
+    "protectionSec": 20,
+    "flagrantRange": 15,
+    "peacePointsPerSec": 2,
+    "pointsPerCase": 100,
+    "flagrantBonus": 50,
+    "repeatBonus": 50,
+    "overloadUnitPoints": 20,
+    "sirenHearRange": 150,
+    "aiSightRange": 60,
+    "aiStartDelaySec": 2
+  },
+  "pedestrians": {
+    "_說明": "每個街廓的路人數（依區域），走路速度、被撞飛的門檻速度",
+    "perBlock": {
+      "industrial": 3,
+      "river": 3,
+      "park": 4,
+      "residential": 6,
+      "center": 6,
+      "market": 9,
+      "school": 10,
+      "nightmarket": 14,
+      "temple": 12
+    },
+    "speed": [
+      1.1,
+      1.7
+    ],
+    "hitSpeed": 3,
+    "hitRadius": 0.9
+  },
+  "tow": {
+    "_說明": "拖吊：違停被報案後拖吊車幾秒到；領車費用",
+    "redLineDelaySec": 20,
+    "normalDelaySec": 40,
+    "fee": 100,
+    "yardRange": 4
+  },
+  "bots": {
+    "_說明": "第 3 階段：當警察時路上亂騎的違規機車（第 4 階段換成真正的 AI 送貨員）",
+    "count": 3,
+    "redLightRunChance": 0.5,
+    "parkChance": 0.25,
+    "parkSec": [
+      8,
+      16
+    ]
   }
 }

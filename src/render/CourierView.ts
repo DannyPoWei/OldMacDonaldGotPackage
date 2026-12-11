@@ -184,10 +184,79 @@ class Scooter {
   }
 }
 
+/** 警車：白底藍條、車頂紅藍警示燈（開警笛時閃爍） */
+class PoliceCar {
+  root: TransformNode;
+  tilt: TransformNode;
+  boostFlame: Mesh;
+  private wheels: TransformNode[] = [];
+  private wheelSpin = 0;
+  private red: StandardMaterial;
+  private blue: StandardMaterial;
+
+  constructor(scene: Scene, id: string) {
+    this.root = new TransformNode(`car-${id}`, scene);
+    this.tilt = new TransformNode(`carTilt-${id}`, scene);
+    this.tilt.parent = this.root;
+    const white = mat(scene, `carWhite-${id}`, hex('#f4f6f8'));
+    const blueM = mat(scene, `carBlue-${id}`, hex('#1f4fa8'));
+    const glass = mat(scene, `carGlass-${id}`, hex('#24313f'));
+    const dark = mat(scene, `carDark-${id}`, hex('#222428'));
+    this.red = mat(scene, `carRed-${id}`, hex('#ff2a2a'), 0.3);
+    this.blue = mat(scene, `carLBlue-${id}`, hex('#2a7bff'), 0.3);
+    const part = (name: string, w: number, h: number, d: number, x: number, y: number, z: number, m: StandardMaterial) => {
+      const p = MeshBuilder.CreateBox(`${name}-${id}`, { width: w, height: h, depth: d }, scene);
+      p.material = m;
+      p.parent = this.tilt;
+      p.position.set(x, y, z);
+      p.isPickable = false;
+      return p;
+    };
+    part('carBody', 1.86, 0.62, 4.2, 0, 0.62, 0, white);
+    part('carStripe', 1.9, 0.16, 3.6, 0, 0.66, 0, blueM);
+    part('carCabin', 1.62, 0.58, 2.1, 0, 1.22, -0.25, glass);
+    part('carRoof', 1.66, 0.08, 1.9, 0, 1.54, -0.25, white);
+    part('carBumperF', 1.9, 0.22, 0.2, 0, 0.42, 2.12, dark);
+    part('carBumperR', 1.9, 0.22, 0.2, 0, 0.42, -2.12, dark);
+    part('lightRed', 0.55, 0.16, 0.32, -0.32, 1.66, -0.25, this.red);
+    part('lightBlue', 0.55, 0.16, 0.32, 0.32, 1.66, -0.25, this.blue);
+    for (const sx of [-0.62, 0.62]) {
+      const hl = part(`carHead${sx}`, 0.36, 0.14, 0.05, sx, 0.72, 2.11, mat(scene, `carHL-${id}-${sx}`, hex('#fff6c0'), 1));
+      hl.isPickable = false;
+    }
+    for (const [x, z] of [[-0.88, 1.35], [0.88, 1.35], [-0.88, -1.35], [0.88, -1.35]]) {
+      const w = MeshBuilder.CreateCylinder(`cw-${id}-${x}-${z}`, { diameter: 0.7, height: 0.26, tessellation: 12 }, scene);
+      w.material = dark;
+      w.rotation.z = Math.PI / 2;
+      const hub = new TransformNode(`cwHub-${id}-${x}-${z}`, scene);
+      hub.parent = this.tilt;
+      hub.position.set(x, 0.35, z);
+      w.parent = hub;
+      this.wheels.push(hub);
+    }
+    this.boostFlame = MeshBuilder.CreateBox(`carNoFlame-${id}`, { size: 0.01 }, scene);
+    this.boostFlame.parent = this.tilt;
+    this.boostFlame.isVisible = false;
+  }
+
+  spin(distance: number) {
+    this.wheelSpin += distance / 0.35;
+    for (const w of this.wheels) w.rotation.x = this.wheelSpin;
+  }
+
+  setSiren(on: boolean, time: number) {
+    const phase = Math.floor(time * 6) % 2 === 0;
+    this.red.emissiveColor = hex('#ff2a2a').scale(on && phase ? 1 : 0.25);
+    this.blue.emissiveColor = hex('#2a7bff').scale(on && !phase ? 1 : 0.25);
+  }
+}
+
 /** 一位送貨員的 3D 外觀（機車 + 人），每幀依模擬狀態更新。 */
 export class CourierView {
   readonly character: Character;
-  readonly scooter: Scooter;
+  readonly scooter: Scooter | PoliceCar;
+  readonly role: string;
+  private car: PoliceCar | null = null;
   private shadowChar: Mesh;
   private shadowBike: Mesh;
   private walkPhase = 0;
@@ -202,9 +271,12 @@ export class CourierView {
   private stars: TransformNode;
 
   constructor(scene: Scene, state: CourierState) {
-    const color = hex(state.color);
+    this.role = state.role;
+    const police = state.role === 'police';
+    const color = hex(police ? '#22407a' : state.color);
     this.character = new Character(scene, state.id, color);
-    this.scooter = new Scooter(scene, state.id, color);
+    if (police) this.scooter = this.car = new PoliceCar(scene, state.id);
+    else this.scooter = new Scooter(scene, state.id, color);
     const sm = new StandardMaterial(`shadow-${state.id}`, scene);
     sm.diffuseColor = Color3.Black();
     sm.alpha = 0.3;
@@ -219,7 +291,7 @@ export class CourierView {
       return d;
     };
     this.shadowChar = disc(`shadowChar-${state.id}`, 0.8, 0.8);
-    this.shadowBike = disc(`shadowBike-${state.id}`, 0.9, 2.2);
+    this.shadowBike = police ? disc(`shadowBike-${state.id}`, 2.2, 4.6) : disc(`shadowBike-${state.id}`, 0.9, 2.2);
     this.lastBikeX = state.bike.x;
     this.lastBikeZ = state.bike.z;
     this.scene = scene;
@@ -237,6 +309,16 @@ export class CourierView {
       st.isPickable = false;
     }
     this.stars.setEnabled(false);
+  }
+
+  dispose() {
+    this.character.root.dispose(false, true);
+    this.scooter.root.dispose(false, true);
+    this.shadowChar.dispose();
+    this.shadowBike.dispose();
+    this.cargoNode.dispose(false, false);
+    this.handNode.dispose(false, false);
+    this.stars.dispose(false, false);
   }
 
   private colorMat(color: string) {
@@ -298,6 +380,7 @@ export class CourierView {
     this.scooter.root.position.set(b.x, bikeY + fall * 0.36 + hop, b.z);
     this.scooter.root.rotation.y = b.heading;
     this.scooter.tilt.rotation.z = fall > 0 ? fallSide * fall * 1.45 : -b.lean * 0.4;
+    this.car?.setSiren(s.siren, time);
     const moved = Math.hypot(b.x - this.lastBikeX, b.z - this.lastBikeZ) * Math.sign(b.speed || 1);
     this.scooter.spin(moved);
     this.lastBikeX = b.x;
@@ -338,8 +421,11 @@ export class CourierView {
         ch.root.rotation.set(0, 0, 0);
       }
       ch.poseRide();
+      // 坐在警車裡就看不到人
+      ch.root.setEnabled(!this.car);
       this.shadowChar.isVisible = false;
     } else {
+      ch.root.setEnabled(true);
       if (ch.root.parent) ch.root.parent = null;
       ch.root.position.set(s.x, s.y, s.z);
       ch.root.rotation.y = s.heading;

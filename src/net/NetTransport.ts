@@ -1,4 +1,4 @@
-import type { PlayerInput } from '../sim/types';
+import type { PlayerInput, PlayerRole } from '../sim/types';
 import type { GameEvent, World, WorldSnapshot } from '../sim/World';
 
 /**
@@ -18,8 +18,8 @@ export interface NetTransport {
   latest(): WorldSnapshot;
   /** 取出這段時間發生的事件（送達、急件…） */
   drainEvents(): GameEvent[];
-  /** 房主／單人：開始新的一局 */
-  startRound(): void;
+  /** 房主／單人：開始新的一局（localRole：本機玩家這局的角色） */
+  startRound(localRole?: PlayerRole): void;
 }
 
 /** 單人模式：輸入直接交給本機的世界模擬。 */
@@ -38,7 +38,7 @@ export class LocalTransport implements NetTransport {
   drainEvents(): GameEvent[] {
     return this.world.drainEvents();
   }
-  startRound() {
-    this.world.startRound();
+  startRound(localRole: PlayerRole = 'courier') {
+    this.world.startRound(localRole);
   }
 }

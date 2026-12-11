@@ -53,8 +53,34 @@ export class MapRenderer {
     this.buildBuildings(b);
     this.buildTrees(b);
     this.buildScenery(b);
+    this.buildTowYard(b);
     b.build('city', this.scene);
     this.buildLandmarkSigns();
+    const y = this.map.towYard;
+    const cx = (y.rect.x0 + y.rect.x1) / 2;
+    this.makeSign('拖吊場', cx, CONFIG.map.blockHeight + 4.2, y.rect.z0 - 0.05, Math.PI);
+    this.makeSign('拖吊場', cx, CONFIG.map.blockHeight + 4.2, y.rect.z0 + 0.05, 0);
+  }
+
+  /** 拖吊場：黃色地面、矮圍籬（南邊開口）、招牌柱 */
+  private buildTowYard(b: MeshBatcher) {
+    const r = this.map.towYard.rect;
+    const y0 = CONFIG.map.blockHeight;
+    b.boxRect(r.x0, r.z0, r.x1, r.z1, y0, 0.03, hex('#cdb98a'));
+    // 停車格線
+    for (let x = r.x0 + 2; x < r.x1 - 1; x += 3) b.boxRect(x, r.z0 + 6, x + 0.12, r.z1 - 1, y0 + 0.03, 0.01, hex('#fff3b0'));
+    const fence = hex('#8d939b');
+    const post = (x: number, z: number) => b.box(x, y0 + 0.6, z, 0.12, 1.2, 0.12, fence);
+    for (let x = r.x0; x <= r.x1; x += 2) { post(x, r.z1); }
+    for (let z = r.z0; z <= r.z1; z += 2) { post(r.x0, z); post(r.x1, z); }
+    for (let x = r.x0; x <= r.x0 + 7; x += 2) post(x, r.z0);
+    for (let x = r.x1 - 7; x <= r.x1; x += 2) post(x, r.z0);
+    b.boxRect(r.x0, r.z1 - 0.05, r.x1, r.z1 + 0.05, y0 + 0.9, 0.12, fence);
+    b.boxRect(r.x0 - 0.05, r.z0, r.x0 + 0.05, r.z1, y0 + 0.9, 0.12, fence);
+    b.boxRect(r.x1 - 0.05, r.z0, r.x1 + 0.05, r.z1, y0 + 0.9, 0.12, fence);
+    const cx = (r.x0 + r.x1) / 2;
+    b.box(cx - 2.6, y0 + 2, r.z0, 0.2, 4, 0.2, fence);
+    b.box(cx + 2.6, y0 + 2, r.z0, 0.2, 4, 0.2, fence);
   }
 
   private buildGround(b: MeshBatcher) {

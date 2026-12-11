@@ -4,6 +4,7 @@ import type { CourierState } from '../sim/Courier';
 import { lightStateAt } from '../sim/TrafficLights';
 import { VIOLATIONS, type ViolationType } from '../sim/Violations';
 import type { Interaction } from '../sim/World';
+import type { Case, TowJob } from '../sim/Enforcement';
 
 const SURFACE_NAMES: Record<Surface, string> = {
   [Surface.Grass]: '草地',
@@ -32,14 +33,19 @@ export class Hud {
     progressFill: $('progress-fill'),
     warn: $('hud-warn'),
     fps: $('hud-fps'),
+    boostRow: document.querySelector('#status .boost') as HTMLElement,
   };
 
   constructor(private map: MapData) {}
 
-  update(c: CourierState, time: number, fps: number, action: Interaction | null, playing: boolean) {
+  update(c: CourierState, time: number, fps: number, action: Interaction | null, playing: boolean, cases: Case[] = [], tows: TowJob[] = []) {
     const riding = c.mode === 'ride';
-    const modeText = { ride: '🛵 騎車中', walk: '🚶 步行中', mounting: '上車中…', dismounting: '下車中…', crashed: '💥 摔車了' }[c.mode];
+    const police = c.role === 'police';
+    const modeText = police
+      ? { ride: c.siren ? '🚓 警車（警笛開）' : '🚓 警車', walk: '👮 步行中', mounting: '上車中…', dismounting: '下車中…', crashed: '💥' }[c.mode]
+      : { ride: '🛵 騎車中', walk: '🚶 步行中', mounting: '上車中…', dismounting: '下車中…', crashed: '💥 摔車了' }[c.mode];
     this.el.mode.textContent = modeText;
+    this.el.boostRow.style.display = police ? 'none' : '';
 
     const speedMs = riding || c.mode === 'dismounting' ? Math.abs(c.bike.speed) : c.walkSpeed;
     const kmh = Math.round(speedMs * 3.6);
@@ -69,11 +75,29 @@ export class Hud {
       const left = info.requiredSec() - (v.timers[type] ?? 0);
       parts.push(left > 0 ? `${name} <small>${left.toFixed(1)} 秒後成立</small>` : `<b>${name}</b>`);
     }
-    this.el.warn.innerHTML = parts.length ? `⚠ ${parts.join('、')}` : '';
+    let warn = parts.length ? `⚠ ${parts.join('、')}` : '';
+    if (police) {
+      const n = cases.length;
+      warn = n ? `🚨 待處理案件 <b>${n}</b> 件（不能加治安分）` : '✅ 治安良好：每秒 +2 分';
+    } else {
+      const mine = cases.filter((k) => k.offenderId === c.id).length;
+      const tow = tows.find((j) => j.courierId === c.id);
+      const extra: string[] = [];
+      if (tow) extra.push(`🚚 拖吊車 <b>${Math.max(0, Math.ceil(tow.dueAt - time))}</b> 秒後到`);
+      if (mine) extra.push(`📱 被檢舉 ${mine} 件`);
+      if (c.protectedFor > 0) extra.push(`🛡️ 保護 ${Math.ceil(c.protectedFor)} 秒`);
+      if (extra.length) warn = extra.join('　') + (warn ? `　${warn}` : '');
+    }
+    this.el.warn.innerHTML = warn;
 
     // 提示
     let hint = '';
-    if (c.mode === 'walk') {
+    if (c.mode === 'walk' && police) {
+      const d = Math.hypot(c.bike.x - c.x, c.bike.z - c.z);
+      hint = d <= CONFIG.bike.mountRange + 1 ? '按 <b>F</b> 上警車' : `警車在 ${Math.round(d)} 公尺外`;
+    } else if (c.mode === 'walk' && c.impounded) {
+      hint = '🚚 機車被拖吊了，走到西北角的拖吊場付錢領車（小地圖上的光柱）';
+    } else if (c.mode === 'walk') {
       const d = Math.hypot(c.bike.x - c.x, c.bike.z - c.z);
       hint = d <= CONFIG.bike.mountRange ? '按 <b>F</b> 上車' : `你的機車在 ${Math.round(d)} 公尺外（小地圖上的 🛵）`;
       const t = c.violations.timers;
@@ -83,7 +107,13 @@ export class Hud {
     } else if (c.pendingDismount) {
       hint = '減速中，準備下車…（再按 F 取消）';
     }
-    if (playing && action) {
+    if (playing && action && action.kind === 'payTow') {
+      hint = `🚚 拖吊場：按住 <b>E</b> 付 ${CONFIG.tow.fee} 分領回機車`;
+    } else if (playing && action && action.kind === 'ticket') {
+      hint = `🚨 按住 <b>E</b> 開罰單：${action.target.name}（${action.cases} 件案件）`;
+    } else if (playing && action && action.kind === 'ticketNeedWalk') {
+      hint = `🚨 ${action.target.name}在走路，按 <b>F</b> 下車追過去開單`;
+    } else if (playing && action && 'order' in action) {
       const o = action.order;
       const dot = `<span class="cdot" style="background:${o.color}"></span>`;
       const p = this.map.points[action.kind === 'pickup' ? o.pickupId : o.dropoffId];
@@ -103,12 +133,13 @@ export class Hud {
     this.el.hint.style.display = hint ? 'block' : 'none';
     this.el.hint.classList.toggle('notice', c.noticeTimer > 0);
 
-    const busy = c.mode === 'mounting' || c.mode === 'dismounting' || c.mode === 'crashed';
+    const busy = c.mode === 'mounting' || c.mode === 'dismounting' || c.mode === 'crashed' || c.frozen > 0;
     const interacting = c.interact.kind !== null && c.interact.progress > 0;
     const waiting = c.waiting !== null;
     this.el.progress.style.display = busy || interacting || waiting ? 'block' : 'none';
     let pct = 0;
-    if (busy) pct = c.modeProgress;
+    if (c.frozen > 0) pct = 1 - c.frozen / CONFIG.police.ticketFreezeSec;
+    else if (busy) pct = c.modeProgress;
     else if (interacting) pct = c.interact.progress;
     else if (c.waiting) pct = 1 - c.waiting.remaining / c.waiting.total;
     this.el.progressFill.style.width = `${Math.round(Math.min(1, pct) * 100)}%`;

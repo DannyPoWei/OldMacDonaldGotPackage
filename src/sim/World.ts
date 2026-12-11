@@ -3,7 +3,11 @@ import { Rng } from '../core/rng';
 import { MapData } from '../map/MapData';
 import { bikeOrders, createCourier, handOrders, setNotice, stepCourier, type CourierMode, type CourierState } from './Courier';
 import { canCarryOnFoot, cargoWeight, OrderFactory, urgentLimitSec, type Order } from './Orders';
-import { emptyInput, type PlayerInput } from './types';
+import { emptyInput, type PlayerInput, type PlayerRole } from './types';
+import { Pedestrians, type Pedestrian } from './Pedestrians';
+import { Enforcement, type Case, type EnforcementEvent, type TowJob } from './Enforcement';
+import { RoadNav } from './RoadNav';
+import { BotBrain, PoliceBrain } from './AiBrains';
 
 export type Phase = 'intro' | 'countdown' | 'playing' | 'results';
 
@@ -17,7 +21,8 @@ export type GameEvent =
   | { type: 'urgentExpired'; order: Order; courierId: string | null }
   | { type: 'phase'; phase: Phase }
   | { type: 'rushHour' }
-  | { type: 'crash'; courierId: string };
+  | { type: 'crash'; courierId: string }
+  | EnforcementEvent;
 
 /** 世界快照：房主之後會每秒 20 次把它廣播給房客。 */
 export interface WorldSnapshot {
@@ -31,10 +36,22 @@ export interface WorldSnapshot {
   introLine: string;
   urgent: Order | null;
   couriers: CourierState[];
+  /** 待處理的報案（只有警察看得到） */
+  cases: Case[];
+  tows: TowJob[];
+  pedestrians: Pedestrian[];
+  round: number;
 }
 
 export type InteractionKind = 'pickup' | 'deliver' | 'takeFromBike' | 'needDismount';
-export interface Interaction { kind: InteractionKind; order: Order }
+export type Interaction =
+  | { kind: InteractionKind; order: Order }
+  | { kind: 'payTow' }
+  | { kind: 'ticket'; target: CourierState; cases: number }
+  | { kind: 'ticketNeedWalk'; target: CourierState };
+
+const BOT_NAMES = ['阿凱', '小美', '阿龍', '阿芬'];
+const BOT_COLORS = ['#3fa34d', '#d94f9c', '#8a5cf6', '#e0b31a'];
 
 const RECIPIENTS = ['阿嬤', '林先生', '老闆娘', '小朋友', '工讀生', '張太太', '大學生', '阿伯'];
 
@@ -66,13 +83,21 @@ export class World {
   private inputs = new Map<string, PlayerInput>();
   private rng: Rng;
   private orders: OrderFactory;
-  private round = 0;
+  round = 0;
   private prevMode = new Map<string, CourierMode>();
+  readonly peds: Pedestrians;
+  readonly enf: Enforcement;
+  readonly nav: RoadNav;
+  private brains = new Map<string, PoliceBrain | BotBrain>();
+  private peaceAcc = 0;
 
   constructor(map: MapData, seed = 1) {
     this.map = map;
     this.rng = new Rng(seed);
     this.orders = new OrderFactory(map, this.rng);
+    this.nav = new RoadNav(map);
+    this.peds = new Pedestrians(map, new Rng(seed + 7));
+    this.enf = new Enforcement(map, this.peds);
   }
 
   addCourier(id: string, name: string, color: string, offsetIndex = 0): CourierState {
@@ -83,8 +108,15 @@ export class World {
     return c;
   }
 
-  /** 開始新的一局：所有人回到倉庫、清空貨物與分數 */
-  startRound() {
+  get localRoleOf() {
+    return (id: string) => this.couriers.find((c) => c.id === id)?.role ?? 'courier';
+  }
+
+  /**
+   * 開始新的一局：所有人回到起點、清空貨物與分數。
+   * localRole：真人玩家這局當送貨員還是警察；缺的角色由電腦補（第 3 階段：AI 警察或違規機車）。
+   */
+  startRound(localRole: PlayerRole = 'courier') {
     this.round++;
     this.phase = 'intro';
     this.phaseTime = 0;
@@ -93,12 +125,45 @@ export class World {
     this.rushAnnounced = false;
     this.nextUrgentAt = CONFIG.delivery.urgentStartSec;
     const s = this.map.warehouseSpawn;
-    this.couriers.forEach((old, i) => {
-      const c = createCourier(old.id, old.name, old.color, s.x + (i - 1) * 3, s.z, s.heading);
+    const ps = this.map.policeSpawn;
+    // 名單：真人 + 電腦補位
+    const humans = this.couriers.filter((c) => !c.ai);
+    this.couriers.length = 0;
+    this.brains.clear();
+    this.couriers.push(...humans);
+    for (const h of humans) h.role = localRole;
+    if (localRole === 'courier') {
+      const p = createCourier('ai-police', '警察阿北', '#2f6fd6', ps.x, ps.z, ps.heading);
+      p.role = 'police';
+      p.ai = true;
+      this.couriers.push(p);
+      this.brains.set(p.id, new PoliceBrain(this.map, this.nav, new Rng(this.round * 31 + 5)));
+    } else {
+      for (let i = 0; i < CONFIG.bots.count; i++) {
+        const b = createCourier(`bot${i + 1}`, BOT_NAMES[i % BOT_NAMES.length], BOT_COLORS[i % BOT_COLORS.length], 0, 0, 0);
+        b.ai = true;
+        this.couriers.push(b);
+        this.brains.set(b.id, new BotBrain(this.map, this.nav, new Rng(this.round * 97 + i * 13)));
+      }
+    }
+    let ci = 0;
+    this.couriers.forEach((old) => {
+      const police = old.role === 'police';
+      const i = police ? 0 : ci++;
+      // 違規機車分散在地圖各處出發
+      const node = old.ai && !police ? this.nav.nodes[(this.round * 7 + i * 11) % this.nav.nodes.length] : null;
+      const x = police ? ps.x : node ? node.x + 3 : s.x + (i - 1) * 3;
+      const z = police ? ps.z : node ? node.z + 3 : s.z;
+      const c = createCourier(old.id, old.name, old.color, x, z, police ? ps.heading : s.heading);
+      c.role = old.role;
+      c.ai = old.ai;
       c.lastToggleCount = old.lastToggleCount;
+      c.lastHornCount = old.lastHornCount;
       Object.assign(old, c);
-      this.fillBoard(old);
+      if (old.role === 'courier' && !old.ai) this.fillBoard(old);
     });
+    this.enf.reset();
+    this.peaceAcc = 0;
     this.events.push({ type: 'phase', phase: 'intro' });
   }
 
@@ -136,20 +201,39 @@ export class World {
 
     const canMove = this.phase === 'playing';
     for (const c of this.couriers) {
-      const raw = this.inputs.get(c.id) ?? emptyInput();
-      const input = canMove ? raw : { ...emptyInput(), cameraYaw: raw.cameraYaw, toggleBikeCount: c.lastToggleCount };
-      stepCourier(c, input, this.map, dt);
+      const raw = c.ai ? (canMove ? this.thinkAi(c, dt) : null) : this.inputs.get(c.id);
+      const r = raw ?? { ...emptyInput(), toggleBikeCount: c.lastToggleCount, hornCount: c.lastHornCount };
+      const input = canMove ? r : { ...emptyInput(), cameraYaw: r.cameraYaw, toggleBikeCount: c.lastToggleCount, hornCount: c.lastHornCount };
+      stepCourier(c, input, this.map, dt, this.time);
       const prev = this.prevMode.get(c.id);
-      if (prev === 'dismounting' && c.mode === 'walk') this.grabForNearestDropoff(c);
+      if (prev === 'dismounting' && c.mode === 'walk' && c.role === 'courier') this.grabForNearestDropoff(c);
       if (prev !== 'crashed' && c.mode === 'crashed') this.events.push({ type: 'crash', courierId: c.id });
       this.prevMode.set(c.id, c.mode);
       if (c.mode === 'ride' && cargoWeight(c.cargo) > CONFIG.cargo.bikeLegalLoad) for (const o of c.cargo) o.overloaded = true;
       if (canMove) {
-        this.stepWaiting(c, dt);
-        this.stepInteraction(c, input, dt);
+        if (c.role === 'police') this.stepPoliceInteraction(c, input, dt);
+        else {
+          this.stepWaiting(c, dt);
+          this.stepInteraction(c, input, dt);
+        }
       }
     }
-    if (canMove) this.stepOrders();
+    this.peds.step(dt);
+    if (canMove) {
+      this.enf.step(this.couriers, this.time, dt);
+      this.events.push(...this.enf.events.splice(0));
+      // 警察：地圖上沒有待處理案件 = 治安良好，持續加分
+      if (this.enf.cases.length === 0) {
+        this.peaceAcc += CONFIG.police.peacePointsPerSec * dt;
+        if (this.peaceAcc >= 1) {
+          const pts = Math.floor(this.peaceAcc);
+          this.peaceAcc -= pts;
+          for (const p of this.couriers) if (p.role === 'police') { p.score += pts; p.stats.peacePoints += pts; }
+        }
+      }
+      // 急件只有真人送貨員時才有意義
+      if (this.couriers.some((c) => c.role === 'courier' && !c.ai)) this.stepOrders();
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -159,7 +243,14 @@ export class World {
     const it = c.interact;
     const busy = c.mode === 'mounting' || c.mode === 'dismounting' || c.mode === 'crashed' || c.waiting !== null;
     const found = busy ? null : this.findInteraction(c);
-    const target = found && found.kind !== 'needDismount' ? found : null;
+    if (found?.kind === 'payTow') {
+      if (!input.interactHeld) { it.kind = null; it.progress = 0; return; }
+      it.kind = 'payTow';
+      it.progress += dt / CONFIG.delivery.interactHoldSec;
+      if (it.progress >= 1) { it.kind = null; it.progress = 0; this.enf.payTow(c); }
+      return;
+    }
+    const target = found && 'order' in found && found.kind !== 'needDismount' ? found : null;
     if (!input.interactHeld || !target || (it.kind && (it.kind !== target.kind || it.orderId !== target.order.id))) {
       it.kind = null;
       it.progress = 0;
@@ -195,6 +286,45 @@ export class World {
     } else this.ringDoorbell(c, target.order);
   }
 
+  private thinkAi(c: CourierState, dt: number): PlayerInput {
+    const b = this.brains.get(c.id)!;
+    if (b instanceof PoliceBrain) return b.think(c, this.couriers, this.enf, this.time, dt);
+    return b.think(c, this.enf, this.time, dt);
+  }
+
+  /** 警察：附近有沒有可以開單的送貨員 */
+  private findTicket(c: CourierState): Interaction | null {
+    const pc = CONFIG.police;
+    const keeping = c.interact.kind === 'ticket' && c.interact.progress > 0;
+    const t = this.enf.ticketTarget(c, this.couriers, keeping ? pc.ticketBreakRange : pc.ticketRange);
+    if (!t) return null;
+    if (t.mode === 'walk' && c.mode !== 'walk') return { kind: 'ticketNeedWalk', target: t };
+    return { kind: 'ticket', target: t, cases: this.enf.pendingFor(t.id).length };
+  }
+
+  private stepPoliceInteraction(c: CourierState, input: PlayerInput, dt: number) {
+    const it = c.interact;
+    const busy = c.mode === 'mounting' || c.mode === 'dismounting';
+    const f = busy ? null : this.findTicket(c);
+    if (!f || f.kind !== 'ticket' || !input.interactHeld || (it.kind === 'ticket' && it.targetId !== f.target.id)) {
+      it.kind = null;
+      it.progress = 0;
+      if (input.interactHeld && f?.kind === 'ticketNeedWalk' && c.noticeTimer <= 0) setNotice(c, '對方在走路！要下車（按 F）才能開單');
+      if (!f || f.kind !== 'ticket' || !input.interactHeld) return;
+    }
+    it.kind = 'ticket';
+    it.targetId = f.target.id;
+    it.progress += dt / CONFIG.police.ticketHoldSec;
+    if (it.progress >= 1) {
+      it.kind = null;
+      it.progress = 0;
+      this.enf.issueTicket(c, f.target, (orders) => {
+        if (orders.includes(this.urgent!)) this.urgent = null;
+        if (!f.target.ai) this.fillBoard(f.target);
+      });
+    }
+  }
+
   private nearPoint(c: CourierState, pid: number, extra = 0) {
     const p = this.map.points[pid];
     return Math.hypot(p.x - c.x, p.z - c.z) <= CONFIG.delivery.interactRange + extra;
@@ -205,7 +335,9 @@ export class World {
    * 送貨：一定要下車、把貨拿在手上走過去；騎車到目的地只會提示「要下車」。
    */
   findInteraction(c: CourierState): Interaction | null {
+    if (c.role === 'police') return this.findTicket(c);
     if (c.waiting) return null;
+    if (c.impounded && c.mode === 'walk' && this.enf.nearTowYard(c)) return { kind: 'payTow' };
     const walking = c.mode === 'walk';
     if (walking) {
       for (const o of handOrders(c)) if (this.nearPoint(c, o.dropoffId)) return { kind: 'deliver', order: o };
@@ -369,6 +501,10 @@ export class World {
       introLine: this.introLine,
       urgent: this.urgent,
       couriers: this.couriers,
+      cases: this.enf.cases,
+      tows: this.enf.tows,
+      pedestrians: this.peds.list,
+      round: this.round,
     };
   }
 }

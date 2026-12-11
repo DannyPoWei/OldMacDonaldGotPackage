@@ -4,6 +4,7 @@ import type { MapData } from '../map/MapData';
 import type { CourierState } from '../sim/Courier';
 import { lightStateAt } from '../sim/TrafficLights';
 import type { MarkerSpec } from '../render/MarkerView';
+import type { Case } from '../sim/Enforcement';
 
 const LIGHT_COLORS = { green: '#2ee06f', yellow: '#ffd000', red: '#ff3b30' };
 
@@ -53,6 +54,7 @@ export class Minimap {
     for (const w of m.water) this.fillRect(ctx, w, '#4aa3df');
     for (const b of m.buildings) this.fillRect(ctx, b.rect, b.kind === 'warehouse' ? '#e07a3f' : b.kind === 'police' ? '#3a6fd1' : '#a8a3a0');
     for (const c of m.crosswalks) this.fillRect(ctx, c.rect, '#9aa0aa');
+    this.fillRect(ctx, m.towYard.rect, '#e8c35a');
     // 單行道箭頭
     ctx.strokeStyle = '#ffffff';
     ctx.fillStyle = '#ffffff';
@@ -86,6 +88,22 @@ export class Minimap {
     }
   }
 
+  /** 警察：報案圓圈（固定在報案位置；累犯會閃） */
+  private drawCases(ctx: CanvasRenderingContext2D, cases: Case[], time: number, lw: number) {
+    for (const k of cases) {
+      if (k.showUntil < time) continue;
+      const [x, y] = this.toPx(k.x, k.z);
+      const blink = k.repeat ? 0.35 + 0.35 * (Math.sin(time * 10) > 0 ? 1 : 0) : 0.3;
+      ctx.fillStyle = `rgba(255,59,48,${blink})`;
+      ctx.strokeStyle = '#ff3b30';
+      ctx.lineWidth = lw;
+      ctx.beginPath();
+      ctx.arc(x, y, Math.max(k.radius * this.scale, 6 * lw), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
   private drawCourier(ctx: CanvasRenderingContext2D, c: CourierState, size: number, self: boolean) {
     if (c.mode === 'walk') {
       const [bx, by] = this.toPx(c.bike.x, c.bike.z);
@@ -100,7 +118,7 @@ export class Minimap {
       ctx.fillStyle = '#333';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('🛵', bx, by - size * 1.2);
+      ctx.fillText(c.role === 'police' ? '🚓' : '🛵', bx, by - size * 1.2);
     }
     const [px, py] = this.toPx(c.x, c.z);
     ctx.save();
@@ -120,7 +138,7 @@ export class Minimap {
     ctx.restore();
   }
 
-  drawMini(me: CourierState, all: CourierState[], time: number, markers: MarkerSpec[] = []) {
+  drawMini(me: CourierState, all: CourierState[], time: number, markers: MarkerSpec[] = [], cases: Case[] = []) {
     const cv = this.mini;
     const ctx = cv.getContext('2d')!;
     const W = cv.width;
@@ -138,12 +156,14 @@ export class Minimap {
     ctx.translate(-px, -py);
     ctx.drawImage(this.base, 0, 0);
     this.drawLights(ctx, time, 1);
+    if (me.role === 'police') this.drawCases(ctx, cases, time, 2 / k);
     for (const c of all) this.drawCourier(ctx, c, 9 / k, c === me);
     ctx.restore();
     // 任務點：在範圍內畫圖釘，超出範圍就在邊緣畫箭頭
     const R = W / 2 - 10;
     for (const m of markers) {
-      const p = this.map.points[m.pointId];
+      if (m.key.startsWith('case')) continue;
+      const p = m.pos ?? this.map.points[m.pointId];
       const [mx, my] = this.toPx(p.x, p.z);
       let sx = (mx - px) * k, sy = (my - py) * k;
       const d = Math.hypot(sx, sy);
@@ -184,7 +204,7 @@ export class Minimap {
     ctx.stroke();
   }
 
-  drawBig(me: CourierState, all: CourierState[], time: number, markers: MarkerSpec[] = []) {
+  drawBig(me: CourierState, all: CourierState[], time: number, markers: MarkerSpec[] = [], cases: Case[] = []) {
     const cv = this.big;
     const ctx = cv.getContext('2d')!;
     const W = cv.width;
@@ -212,8 +232,21 @@ export class Minimap {
       ctx.arc(x, y, 3 / k, 0, Math.PI * 2);
       ctx.fill();
     }
+    if (me.role === 'police') this.drawCases(ctx, cases, time, 2 / k);
+    // 拖吊場
+    {
+      const ty = this.map.towYard;
+      const [x, y] = this.toPx(ty.bikeX, ty.bikeZ);
+      ctx.font = `bold ${13 / k}px "Noto Sans TC", sans-serif`;
+      ctx.lineWidth = 4 / k;
+      ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+      ctx.strokeText('🚚 拖吊場', x, y);
+      ctx.fillStyle = '#ffd166';
+      ctx.fillText('🚚 拖吊場', x, y);
+    }
     for (const m of markers) {
-      const p = this.map.points[m.pointId];
+      if (m.key.startsWith('case')) continue;
+      const p = m.pos ?? this.map.points[m.pointId];
       const [x, y] = this.toPx(p.x, p.z);
       ctx.fillStyle = m.color;
       ctx.strokeStyle = '#fff';

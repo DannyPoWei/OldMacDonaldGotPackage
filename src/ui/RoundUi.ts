@@ -3,6 +3,7 @@ import type { MapData } from '../map/MapData';
 import type { CourierState } from '../sim/Courier';
 import { cargoWeight, urgentLimitSec, type Order } from '../sim/Orders';
 import type { GameEvent, WorldSnapshot } from '../sim/World';
+import { VIOLATIONS } from '../sim/Violations';
 
 const $ = (id: string) => document.getElementById(id)!;
 const TIER_ICON = ['📨', '📦', '🧺', '🧊'];
@@ -27,6 +28,8 @@ export class RoundUi {
   private shownResults = false;
   ordersVisible = true;
   onRestart: (() => void) | null = null;
+  /** 一場比賽（多局）的資訊：結算畫面用 */
+  match = { round: 1, rounds: 2, nextLabel: '', scores: [] as { role: string; score: number }[] };
 
   constructor(private map: MapData) {
     $('results-btn').addEventListener('click', () => this.onRestart?.());
@@ -55,12 +58,15 @@ export class RoundUi {
 
     this.intro.classList.toggle('show', snap.phase === 'intro');
     this.introLine.textContent = `「${snap.introLine}」`;
+    $('intro-rule').innerHTML = me.role === 'police'
+      ? `第 ${this.match.round} / ${this.match.rounds} 局：<b>你是警察！</b>路人報案後小地圖會出現紅圈，追到被報案的送貨員 5 公尺內按住 E 開罰單｜沒有待處理案件時每秒 +2 分｜H 開關警笛`
+      : `第 ${this.match.round} / ${this.match.rounds} 局：<b>你是送貨員</b>｜到光柱按住 E 取貨，送到同色光柱下車按門鈴交貨｜違規被路人看到會報警，小心警察｜最後 60 秒分數 ×1.5`;
     const cd = snap.phase === 'countdown' ? Math.ceil(CONFIG.round.countdownSec - snap.phaseTime) : 0;
     const showGo = snap.phase === 'playing' && snap.phaseTime < 1;
     this.countdown.textContent = cd > 0 ? String(cd) : showGo ? '開始！' : '';
     this.countdown.classList.toggle('show', cd > 0 || showGo);
 
-    if (snap.phase === 'results' && !this.shownResults) this.showResults(me);
+    if (snap.phase === 'results' && !this.shownResults) this.showResults(me, snap);
     if (snap.phase !== 'results' && this.shownResults) {
       this.shownResults = false;
       this.results.classList.remove('show');
@@ -70,7 +76,30 @@ export class RoundUi {
     if (this.ordersVisible) this.renderOrders(snap, me);
   }
 
+  private renderPoliceBoard(snap: WorldSnapshot, me: CourierState) {
+    const cases = [...snap.cases].sort((a, b) => b.createdAt - a.createdAt);
+    let html = `<div class="o-title">報案清單 <span class="load">${cases.length ? `${cases.length} 件待處理` : '治安良好 +2/秒'}</span></div>`;
+    if (!cases.length) html += '<div class="o-empty">目前沒有報案，開著警車巡邏吧！</div>';
+    for (const k of cases) {
+      const who = snap.couriers.find((c) => c.id === k.offenderId);
+      const left = Math.max(0, Math.ceil(k.expiresAt - snap.time));
+      const d = Math.round(Math.hypot(k.x - me.x, k.z - me.z));
+      const sev = { high: '高', medium: '中', low: '低' }[k.severity];
+      const shown = k.showUntil >= snap.time;
+      html += `<div class="order" style="border-color:${k.repeat ? '#ff2d55' : '#ff3b30'}"><div class="o-top"><span class="o-dot" style="background:${who?.color ?? '#999'}"></span>` +
+        `<span class="o-item">${who?.name ?? '?'}：${VIOLATIONS[k.type].name}</span>${k.flagrant ? '<b class="urgent">現行犯</b>' : ''}${k.repeat ? '<b class="urgent">累犯</b>' : ''}` +
+        `<span class="o-pts">${k.fine} 分</span></div>` +
+        `<div class="o-route">嚴重度 ${sev}｜報案點 <b>${d}m</b>${shown ? '' : '（圈圈已消失）'}｜${left} 秒後失效</div></div>`;
+    }
+    html += '<div class="o-foot">追到 5 公尺內按住 E 開單｜對方走路時要下車｜Tab 隱藏</div>';
+    if (html !== this.lastOrdersHtml) {
+      this.orders.innerHTML = html;
+      this.lastOrdersHtml = html;
+    }
+  }
+
   private renderOrders(snap: WorldSnapshot, me: CourierState) {
+    if (me.role === 'police') return this.renderPoliceBoard(snap, me);
     const t = snap.phaseTime;
     const row = (o: Order, color: string, label: string, extra: string) =>
       `<div class="order" style="border-color:${color}"><div class="o-top"><span class="o-dot" style="background:${color}"></span>${label}` +
@@ -112,10 +141,29 @@ export class RoundUi {
     }
   }
 
-  private showResults(me: CourierState) {
+  private showResults(me: CourierState, snap: WorldSnapshot) {
     this.shownResults = true;
     const st = me.stats;
     $('res-score').textContent = String(me.score);
+    const m = this.match;
+    const last = m.round >= m.rounds;
+    const others = snap.couriers.filter((c) => c !== me).map((c) => `${c.role === 'police' ? '👮' : '🛵'} ${c.name} ${c.score} 分`).join('　');
+    const total = m.scores.reduce((s, x) => s + x.score, 0);
+    $('res-match').innerHTML = `第 ${m.round} / ${m.rounds} 局（${me.role === 'police' ? '警察' : '送貨員'}）` +
+      (others ? `<br><small>${others}</small>` : '') +
+      (last ? `<br><b>總分 ${total} 分</b>（${m.scores.map((x) => `${x.role === 'police' ? '警察' : '送貨'} ${x.score}`).join(' + ')}）` : '');
+    $('results-btn').textContent = last ? '再玩一場（Enter）' : `下一局：${m.nextLabel}（Enter）`;
+    if (me.role === 'police') {
+      $('res-stats').innerHTML = [
+        ['開出罰單', `${st.tickets} 件`],
+        ['治安良好加分', `${st.peacePoints} 分`],
+        ['開單加分', `${me.score - st.peacePoints} 分`],
+        ['移動距離', `${(st.distance / 1000).toFixed(2)} 公里`],
+      ].map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
+      $('res-title').textContent = st.tickets >= 6 ? '📒 罰單收藏家' : st.tickets === 0 ? '🍩 摸魚警察' : st.peacePoints > 400 ? '🕊️ 和平使者' : '👮 認真執勤';
+      this.results.classList.add('show');
+      return;
+    }
     $('res-stats').innerHTML = [
       ['送達件數', `${st.delivered} 件`],
       ['準時送達', `${st.onTime} 件`],
@@ -125,6 +173,9 @@ export class RoundUi {
       ['最大載重', `${st.maxLoad} 單位`],
       ['移動距離', `${(st.distance / 1000).toFixed(2)} 公里`],
       ['摔車', `${st.crashes} 次`],
+      ['違規／被檢舉', `${st.violations} 次 / ${st.reported} 次`],
+      ['被開罰單', `${st.ticketed} 次（罰 ${st.finesPaid} 分）`],
+      ['被拖吊', `${st.towed} 次`],
     ].map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
     $('res-title').textContent = this.title(me);
     this.results.classList.add('show');
@@ -133,6 +184,8 @@ export class RoundUi {
   /** 搞笑稱號 */
   private title(me: CourierState): string {
     const s = me.stats;
+    if (s.ticketed >= 3) return '📒 罰單收藏家';
+    if (s.towed >= 1) return '🚚 拖吊場 VIP';
     if (s.crashes >= 5) return '🤕 撞牆專家';
     if (s.delivered === 0) return '🛋️ 薪水小偷';
     if (s.overloadedDeliveries >= 3) return '🏋️ 超載之王';
@@ -152,9 +205,34 @@ export class RoundUi {
     setTimeout(() => el.remove(), 2600);
   }
 
-  handleEvents(events: GameEvent[], meId: string) {
+  handleEvents(events: GameEvent[], meId: string, snap?: WorldSnapshot) {
+    const nameOf = (id: string) => snap?.couriers.find((c) => c.id === id)?.name ?? '';
+    const amPolice = snap?.couriers.find((c) => c.id === meId)?.role === 'police';
     for (const e of events) {
       switch (e.type) {
+        case 'witness':
+          if (e.courierId === meId) this.toast(`👀 路人看到你${VIOLATIONS[e.violation].name}，拿出手機了！快跑出他的視線`, 'muted');
+          break;
+        case 'reported':
+          if (e.courierId === meId) this.toast(`📱 你被檢舉了！（${VIOLATIONS[e.case.type].name}）${e.case.flagrant ? '被警察當場看到！' : ''}`, 'urgent');
+          else if (amPolice) this.toast(`📞 報案：${nameOf(e.courierId)} ${VIOLATIONS[e.case.type].name}${e.case.flagrant ? '（現行犯）' : ''}`, 'pick');
+          break;
+        case 'ticketed':
+          if (e.courierId === meId) this.toast(`🚔 被開罰單！<span class="big-pts">−${e.fine}</span>${e.seized ? ' 貨物被扣押' : ''}`, 'urgent');
+          else if (e.policeId === meId) this.toast(`🚔 開單成功：${nameOf(e.courierId)} ${e.cases} 件 <span class="big-pts">+${e.points}</span>`, 'deliver');
+          break;
+        case 'towDispatched':
+          if (e.courierId === meId) this.toast(`🚚 違停被檢舉，拖吊車出發了！${e.eta} 秒後到，快回去把車騎走`, 'urgent');
+          break;
+        case 'towed':
+          if (e.courierId === meId) this.toast(`😱 機車被拖吊了！到西北角的拖吊場付 ${CONFIG.tow.fee} 分領車`, 'urgent');
+          break;
+        case 'towPaid':
+          if (e.courierId === meId) this.toast('機車領回來了，按 F 上車', 'pick');
+          break;
+        case 'hitPedestrian':
+          if (e.courierId === meId) this.toast('💥 撞到路人了！（違規）', 'muted');
+          break;
         case 'pickup':
           if (e.courierId === meId) this.toast(`取貨：${TIER_ICON[e.order.tier]} ${e.order.item}（${e.order.weight} 單位）`, 'pick');
           break;

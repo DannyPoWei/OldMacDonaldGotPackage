@@ -4,6 +4,7 @@ import type { MapData } from '../map/MapData';
 import { resolveCircle } from './collision';
 import type { PlayerInput } from './types';
 import { createTracker, stepViolations, type ViolationTracker } from './Violations';
+import type { PlayerRole } from './types';
 import { cargoWeight, type Order } from './Orders';
 
 export interface CourierStats {
@@ -16,11 +17,22 @@ export interface CourierStats {
   distance: number;
   /** 摔車次數 */
   crashes: number;
+  /** 違規成立次數、被路人檢舉次數、被開單次數、罰款總額、被拖吊次數 */
+  violations: number;
+  reported: number;
+  ticketed: number;
+  finesPaid: number;
+  towed: number;
+  /** 警察：開出的罰單（件）、治安良好得到的分數 */
+  tickets: number;
+  peacePoints: number;
 }
 
 export interface InteractState {
-  kind: 'pickup' | 'deliver' | 'takeFromBike' | null;
+  kind: 'pickup' | 'deliver' | 'takeFromBike' | 'ticket' | 'payTow' | null;
   orderId: number;
+  /** 開單對象（警察） */
+  targetId: string;
   progress: number;
 }
 
@@ -50,6 +62,19 @@ export interface CourierState {
   id: string;
   name: string;
   color: string;
+  /** 送貨員或警察（警察的「機車」是警車） */
+  role: PlayerRole;
+  /** 由電腦控制（AI 警察、第 3 階段的違規機車） */
+  ai: boolean;
+  /** 警笛開著（警察） */
+  siren: boolean;
+  lastHornCount: number;
+  /** 被開罰單：原地停下的剩餘秒數 */
+  frozen: number;
+  /** 開單後的保護時間（秒），期間不能再被開單 */
+  protectedFor: number;
+  /** 機車被拖到拖吊場，付錢之前不能騎 */
+  impounded: boolean;
   mode: CourierMode;
   /** 上下車動作的進度 0..1 */
   modeProgress: number;
@@ -95,6 +120,7 @@ export interface CourierState {
 export function createCourier(id: string, name: string, color: string, x: number, z: number, heading: number): CourierState {
   return {
     id, name, color,
+    role: 'courier', ai: false, siren: false, lastHornCount: 0, frozen: 0, protectedFor: 0, impounded: false,
     mode: 'ride', modeProgress: 1,
     x, z, y: 0, heading, walkSpeed: 0,
     bike: { x, z, heading, speed: 0, boostEnergy: 1, boosting: false, boostEmpty: false, fallen: 0, lean: 0 },
@@ -109,8 +135,8 @@ export function createCourier(id: string, name: string, color: string, x: number
     hand: [],
     waiting: null,
     score: 0,
-    stats: { delivered: 0, onTime: 0, urgentDelivered: 0, overloadedDeliveries: 0, maxLoad: 0, bestDelivery: 0, distance: 0, crashes: 0 },
-    interact: { kind: null, orderId: 0, progress: 0 },
+    stats: { delivered: 0, onTime: 0, urgentDelivered: 0, overloadedDeliveries: 0, maxLoad: 0, bestDelivery: 0, distance: 0, crashes: 0, violations: 0, reported: 0, ticketed: 0, finesPaid: 0, towed: 0, tickets: 0, peacePoints: 0 },
+    interact: { kind: null, orderId: 0, targetId: '', progress: 0 },
     notice: '',
     noticeTimer: 0,
   };
@@ -120,9 +146,35 @@ export function bikeForward(h: number) {
   return { x: Math.sin(h), z: Math.cos(h) };
 }
 
-export function stepCourier(c: CourierState, input: PlayerInput, map: MapData, dt: number) {
+/** 機車或警車的性能 */
+export function vehicleOf(c: CourierState) {
   const bc = CONFIG.bike;
-  c.horn = input.horn;
+  if (c.role !== 'police') return { maxSpeed: bc.maxSpeed, acceleration: bc.acceleration, turnRate: bc.turnRate, radius: bc.radius };
+  const pc = CONFIG.police;
+  return {
+    maxSpeed: pc.carMaxSpeed * (c.siren ? 1 + pc.sirenSpeedBonus : 1),
+    acceleration: pc.carAcceleration,
+    turnRate: pc.carTurnRate,
+    radius: pc.carRadius,
+  };
+}
+
+export function stepCourier(c: CourierState, rawInput: PlayerInput, map: MapData, dt: number, time = 0) {
+  const bc = CONFIG.bike;
+  let input = rawInput;
+  c.protectedFor = Math.max(0, c.protectedFor - dt);
+  if (c.frozen > 0) {
+    // 被開單：原地停下，期間按的鍵不算
+    c.frozen = Math.max(0, c.frozen - dt);
+    input = { ...rawInput, moveX: 0, moveY: 0, boost: false, interactHeld: false };
+    c.lastToggleCount = rawInput.toggleBikeCount;
+    c.bike.speed *= Math.max(0, 1 - dt * 8);
+  }
+  if (input.hornCount !== c.lastHornCount) {
+    c.lastHornCount = input.hornCount;
+    if (c.role === 'police') c.siren = !c.siren;
+  }
+  c.horn = c.role === 'police' ? false : input.horn;
   c.bumped = Math.max(0, c.bumped - dt);
   c.noticeTimer = Math.max(0, c.noticeTimer - dt);
   const px = c.x, pz = c.z;
@@ -134,7 +186,9 @@ export function stepCourier(c: CourierState, input: PlayerInput, map: MapData, d
       c.pendingDismount = !c.pendingDismount;
     } else if (c.mode === 'walk') {
       const d = Math.hypot(c.bike.x - c.x, c.bike.z - c.z);
-      if (d <= bc.mountRange) {
+      if (d <= bc.mountRange && c.impounded) {
+        setNotice(c, `機車被拖吊了！在拖吊場按住 E 付 ${CONFIG.tow.fee} 分才能領車`);
+      } else if (d <= bc.mountRange + (c.role === 'police' ? 1 : 0)) {
         c.mode = 'mounting';
         c.modeProgress = 0;
       }
@@ -156,8 +210,9 @@ export function stepCourier(c: CourierState, input: PlayerInput, map: MapData, d
       // 人往機車左側移出去
       const side = { x: -Math.cos(c.bike.heading), z: Math.sin(c.bike.heading) };
       const t = clamp(c.modeProgress, 0, 1);
-      c.x = c.bike.x + side.x * 1.1 * t;
-      c.z = c.bike.z + side.z * 1.1 * t;
+      const out = c.role === 'police' ? 1.7 : 1.1;
+      c.x = c.bike.x + side.x * out * t;
+      c.z = c.bike.z + side.z * out * t;
       c.heading = c.bike.heading;
       if (c.modeProgress >= 1) {
         c.mode = 'walk';
@@ -193,7 +248,7 @@ export function stepCourier(c: CourierState, input: PlayerInput, map: MapData, d
   c.y += (targetY - c.y) * Math.min(1, dt * 15);
 
   c.stats.distance += Math.hypot(c.x - px, c.z - pz);
-  stepViolations(c, map, dt);
+  stepViolations(c, map, dt, time);
 }
 
 export const handOrders = (c: CourierState) => c.cargo.filter((o) => c.hand.includes(o.id));
@@ -213,6 +268,8 @@ function brakeBike(c: CourierState, map: MapData, dt: number) {
 
 function stepBike(c: CourierState, input: PlayerInput, map: MapData, dt: number) {
   const bc = CONFIG.bike;
+  const v = vehicleOf(c);
+  const police = c.role === 'police';
   const b = c.bike;
   const throttle = c.pendingDismount ? 0 : clamp(input.moveY, -1, 1);
   const steer = clamp(input.moveX, -1, 1);
@@ -220,7 +277,7 @@ function stepBike(c: CourierState, input: PlayerInput, map: MapData, dt: number)
   // 衝刺能量
   // 衝刺條扣完就停止衝刺，要放開 Shift 再按一次才會再衝
   if (!input.boost) b.boostEmpty = false;
-  const wantBoost = input.boost && throttle > 0 && b.boostEnergy > 0 && !b.boostEmpty && !c.pendingDismount;
+  const wantBoost = !police && input.boost && throttle > 0 && b.boostEnergy > 0 && !b.boostEmpty && !c.pendingDismount;
   b.boosting = wantBoost;
   if (wantBoost) {
     b.boostEnergy = Math.max(0, b.boostEnergy - dt / bc.boostSeconds);
@@ -232,13 +289,13 @@ function stepBike(c: CourierState, input: PlayerInput, map: MapData, dt: number)
   const w = cargoWeight(c.cargo);
   const loadFactor = Math.max(0.3, 1 - cc.bikeSlowPerUnit * w);
   const overloadTurn = Math.max(0.5, 1 - cc.overloadTurnPenaltyPerUnit * Math.max(0, w - cc.bikeLegalLoad));
-  const top = bc.maxSpeed * loadFactor * (b.boosting ? bc.boostMultiplier : 1);
+  const top = v.maxSpeed * loadFactor * (b.boosting ? bc.boostMultiplier : 1);
 
   if (c.pendingDismount) {
     b.speed = Math.abs(b.speed) <= bc.brakeDeceleration * dt ? 0 : b.speed - Math.sign(b.speed) * bc.brakeDeceleration * dt;
   } else if (throttle > 0) {
     if (b.speed < 0) b.speed = Math.min(0, b.speed + bc.brakeDeceleration * dt);
-    else if (b.speed < top * throttle) b.speed = Math.min(top * throttle, b.speed + bc.acceleration * (b.boosting ? 1.6 : 1) * dt);
+    else if (b.speed < top * throttle) b.speed = Math.min(top * throttle, b.speed + v.acceleration * (b.boosting ? 1.6 : 1) * dt);
     else b.speed = Math.max(top * throttle, b.speed - bc.coastDeceleration * 2 * dt);
   } else if (throttle < 0) {
     if (b.speed > 0) b.speed = Math.max(0, b.speed - bc.brakeDeceleration * dt);
@@ -251,9 +308,9 @@ function stepBike(c: CourierState, input: PlayerInput, map: MapData, dt: number)
   // 轉向：速度越快轉越小（街機手感），倒車時方向相反
   const sp = Math.abs(b.speed);
   const lowFactor = clamp(sp / 3, 0, 1);
-  const highFactor = 1 - bc.highSpeedTurnFactor * clamp(sp / bc.maxSpeed, 0, 1);
-  b.heading += steer * bc.turnRate * overloadTurn * lowFactor * highFactor * Math.sign(b.speed || 1) * dt;
-  b.lean += (steer * clamp(sp / bc.maxSpeed, 0, 1) - b.lean) * Math.min(1, dt * 8);
+  const highFactor = 1 - bc.highSpeedTurnFactor * clamp(sp / v.maxSpeed, 0, 1);
+  b.heading += steer * v.turnRate * overloadTurn * lowFactor * highFactor * Math.sign(b.speed || 1) * dt;
+  b.lean += (steer * clamp(sp / v.maxSpeed, 0, 1) * (police ? 0.3 : 1) - b.lean) * Math.min(1, dt * 8);
 
   moveBike(c, map, dt);
 }
@@ -263,7 +320,7 @@ function moveBike(c: CourierState, map: MapData, dt: number) {
   const f = bikeForward(b.heading);
   const nx = b.x + f.x * b.speed * dt;
   const nz = b.z + f.z * b.speed * dt;
-  const r = resolveCircle(map, nx, nz, CONFIG.bike.radius);
+  const r = resolveCircle(map, nx, nz, vehicleOf(c).radius);
   b.x = r.x; b.z = r.z;
   if (r.hit) {
     // 撞牆：去掉往牆裡的速度分量，保留沿牆滑動
@@ -274,7 +331,7 @@ function moveBike(c: CourierState, map: MapData, dt: number) {
       const newSpeed = tx * f.x + tz * f.z;
       if (Math.abs(b.speed) > 6 && Math.abs(vn) > 4) c.bumped = 0.4;
       b.speed = newSpeed * 0.92;
-      if (c.mode === 'ride' && -vn >= CONFIG.bike.crashImpactSpeed) crashCourier(c, r.nx, r.nz, Math.hypot(vx, vz));
+      if (c.mode === 'ride' && c.role !== 'police' && -vn >= CONFIG.bike.crashImpactSpeed) crashCourier(c, r.nx, r.nz, Math.hypot(vx, vz));
     }
   }
   c.x = b.x; c.z = b.z; c.heading = b.heading;

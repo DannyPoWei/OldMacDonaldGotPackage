@@ -9,7 +9,10 @@ import { TrafficLightView } from './render/TrafficLightView';
 import { Character, CourierView } from './render/CourierView';
 import { hex } from './render/MeshBatcher';
 import { CameraRig } from './render/CameraRig';
-import { MarkerView, markersFor } from './render/MarkerView';
+import { MarkerView, caseMarkers, markersFor } from './render/MarkerView';
+import { PedestrianView } from './render/PedestrianView';
+import { TowTruckView } from './render/TowTruckView';
+import type { PlayerRole } from './sim/types';
 import { Hud } from './ui/Hud';
 import { Minimap } from './ui/Minimap';
 import { RoundUi } from './ui/RoundUi';
@@ -17,6 +20,7 @@ import { GameAudio } from './ui/Audio';
 import { FixedStepper } from './core/GameLoop';
 import { angleDiff, lerp } from './core/math';
 import type { CourierState } from './sim/Courier';
+import { CONFIG } from './config/config';
 
 const LOCAL_ID = 'p1';
 
@@ -66,6 +70,12 @@ function boot() {
   const markers = new MarkerView(scene, map);
   markers.buildStatic();
   const views = new Map<string, CourierView>();
+  const pedView = new PedestrianView(scene);
+  const towView = new TowTruckView(scene);
+  const sirenFx = document.getElementById('siren-fx')!;
+  const keysEl = document.getElementById('keys')!;
+  const KEYS_COURIER = '<b>WASD</b> 移動　<b>Shift</b> 衝刺　<b>E</b> 取貨／交貨（按住）　<b>F</b> 上下車　<b>H</b> 喇叭　<b>右鍵拖曳</b> 轉視角　<b>V</b> 轉到後方　<b>滾輪</b> 遠近　<b>+ / −</b> 小地圖　<b>Tab</b> 訂單板　<b>M</b> 全地圖　<b>Esc</b> 說明';
+  const KEYS_POLICE = '<b>WASD</b> 開車／走路　<b>H</b> 開關警笛　<b>E</b> 開罰單（按住）　<b>F</b> 上下車　<b>右鍵拖曳</b> 轉視角　<b>V</b> 轉到後方　<b>滾輪</b> 遠近　<b>+ / −</b> 小地圖　<b>Tab</b> 報案清單　<b>M</b> 全地圖　<b>Esc</b> 說明';
   // 出來收貨的人（警衛或收件人）
   const recipient = new Character(scene, 'recipient', hex('#5b7bd5'));
   recipient.root.setEnabled(false);
@@ -85,10 +95,24 @@ function boot() {
   const start = document.getElementById('start')!;
   let started = false;
 
-  const restart = () => {
-    net.startRound();
+  // 單人模式一場 2 局：一局送貨、一局當警察
+  let roles: PlayerRole[] = ['courier', 'police'];
+  let roundIdx = 0;
+  const roleLabel = (r: PlayerRole) => (r === 'police' ? '換你當警察' : '換你送貨');
+  const startRoundAt = (i: number) => {
+    roundIdx = i;
+    roundUi.match.round = i + 1;
+    roundUi.match.rounds = roles.length;
+    roundUi.match.nextLabel = i + 1 < roles.length ? roleLabel(roles[i + 1]) : '';
+    if (i === 0) roundUi.match.scores = [];
+    net.startRound(roles[i]);
+    keysEl.innerHTML = roles[i] === 'police' ? KEYS_POLICE : KEYS_COURIER;
     rig.snapBehind = true;
     canvas.focus();
+  };
+  const restart = () => {
+    if (roundIdx + 1 < roles.length) startRoundAt(roundIdx + 1);
+    else startRoundAt(0);
   };
   roundUi.onRestart = restart;
 
@@ -109,15 +133,16 @@ function boot() {
   document.getElementById('mm-in')!.addEventListener('click', () => { minimap.zoom(0.8); canvas.focus(); });
   document.getElementById('mm-out')!.addEventListener('click', () => { minimap.zoom(1.25); canvas.focus(); });
 
-  const begin = () => {
+  const begin = (policeFirst = false) => {
     if (started) return;
     started = true;
     start.classList.add('hide');
     audio.start();
-    net.startRound();
-    canvas.focus();
+    roles = policeFirst ? ['police', 'courier'] : ['courier', 'police'];
+    startRoundAt(0);
   };
-  document.getElementById('start-btn')!.addEventListener('click', begin);
+  document.getElementById('start-btn')!.addEventListener('click', () => begin());
+  document.getElementById('start-police')!.addEventListener('click', () => begin(true));
   window.addEventListener('keydown', (e) => { if (!started && (e.code === 'Enter' || e.code === 'Space')) begin(); });
 
   let lastBump = 0;
@@ -143,7 +168,7 @@ function boot() {
 
     // 事件 → 提示與音效
     const events = net.drainEvents();
-    roundUi.handleEvents(events, LOCAL_ID);
+    roundUi.handleEvents(events, LOCAL_ID, snap);
     for (const e of events) {
       if (e.type === 'pickup' && e.courierId === LOCAL_ID) audio.pickup();
       if (e.type === 'delivered' && e.courierId === LOCAL_ID) audio.deliver();
@@ -151,7 +176,16 @@ function boot() {
       if (e.type === 'urgentSpawn' || e.type === 'rushHour') audio.urgent();
       if (e.type === 'urgentExpired' && e.courierId === LOCAL_ID) audio.fail();
       if (e.type === 'crash' && e.courierId === LOCAL_ID) audio.crash();
-      if (e.type === 'phase') phase = e.phase;
+      if (e.type === 'reported' && e.courierId === LOCAL_ID) audio.reported();
+      if (e.type === 'ticketed' && (e.courierId === LOCAL_ID || e.policeId === LOCAL_ID)) audio.whistle();
+      if (e.type === 'towDispatched' && e.courierId === LOCAL_ID) audio.urgent();
+      if (e.type === 'towed' && e.courierId === LOCAL_ID) audio.fail();
+      if (e.type === 'hitPedestrian' && e.courierId === LOCAL_ID) audio.ouch();
+      if (e.type === 'phase') {
+        phase = e.phase;
+        // 一局結束：記下分數（結算畫面要加總）
+        if (e.phase === 'results') roundUi.match.scores.push({ role: me.role, score: me.score });
+      }
     }
     if (phase === 'countdown') {
       const n = Math.ceil(3 - snap.phaseTime);
@@ -163,9 +197,36 @@ function boot() {
 
     for (const c of shown) {
       let v = views.get(c.id);
+      // 換角色（送貨員 ↔ 警察）就換外觀
+      if (v && v.role !== c.role) { v.dispose(); v = undefined; }
       if (!v) views.set(c.id, (v = new CourierView(scene, c)));
       v.sync(c, (x, z) => map.groundHeightAt(x, z), Math.min(frameDt, 0.1), snap.time);
     }
+    for (const [id, v] of views) {
+      if (!shown.some((c) => c.id === id)) { v.dispose(); views.delete(id); }
+    }
+    pedView.update(snap.pedestrians, snap.time);
+    towView.update(snap.tows, snap.couriers, snap.time);
+
+    // 警笛：送貨員聽得到 150 公尺內開著警笛的警車（越近越大聲，左右聲道表示方向），畫面邊緣也會有波紋
+    let sirenVol = 0, sirenPan = 0;
+    if (snap.phase === 'playing') {
+      for (const p of shown) {
+        if (p.role !== 'police' || !p.siren) continue;
+        if (p === me) { sirenVol = Math.max(sirenVol, 0.35); continue; }
+        const dx = p.bike.x - me.x, dz = p.bike.z - me.z;
+        const d = Math.hypot(dx, dz);
+        const v = Math.max(0, 1 - d / CONFIG.police.sirenHearRange);
+        if (v > sirenVol) {
+          sirenVol = v;
+          sirenPan = Math.sin(Math.atan2(dx, dz) - rig.yaw);
+        }
+      }
+    }
+    audio.siren(sirenVol, sirenPan);
+    const fxOn = me.role === 'courier' && sirenVol > 0;
+    sirenFx.style.opacity = fxOn ? String(Math.min(0.9, sirenVol) * (0.6 + 0.4 * Math.sin(snap.time * 8))) : '0';
+    sirenFx.classList.toggle('blue', Math.floor(snap.time * 3) % 2 === 0);
     if (me.bumped > 0.35 && snap.time - lastBump > 0.5) {
       lastBump = snap.time;
       audio.bump();
@@ -188,13 +249,15 @@ function boot() {
     } else recipient.root.setEnabled(false);
     rig.update(me, Math.min(frameDt, 0.1), input.consumeMouse());
     lights.update(snap.time);
-    const specs = snap.phase === 'playing' ? markersFor(me, snap.urgent, map) : [];
+    const specs = snap.phase !== 'playing' ? [] : me.role === 'police' ? caseMarkers(snap.cases, snap.couriers, snap.time) : markersFor(me, snap.urgent, map);
     markers.update(specs, snap.time, rig.camera.position.x, rig.camera.position.z);
     const action = snap.phase === 'playing' ? world.findInteraction(me) : null;
-    hud.update(me, snap.time, engine.getFps(), action, snap.phase === 'playing');
+    hud.update(me, snap.time, engine.getFps(), action, snap.phase === 'playing', snap.cases, snap.tows);
     roundUi.update(snap, me);
-    minimap.drawMini(me, shown, snap.time, specs);
-    if (bigmapWrap.classList.contains('show')) minimap.drawBig(me, shown, snap.time, specs);
+    // 小地圖：送貨員永遠看不到警察；警察也看不到送貨員（只看報案圈）
+    const onMap = shown.filter((c) => c === me);
+    minimap.drawMini(me, onMap, snap.time, specs, snap.cases);
+    if (bigmapWrap.classList.contains('show')) minimap.drawBig(me, onMap, snap.time, specs, snap.cases);
     audio.update(me.mode === 'ride' && snap.phase === 'playing', Math.abs(me.bike.speed) / 15, me.bike.boosting, me.horn);
 
     scene.render();

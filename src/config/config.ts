@@ -37,8 +37,25 @@ export interface GameConfig {
   };
   violations: {
     wrongWaySec: number; sidewalkSec: number; speedingSec: number; speedingOverRatio: number;
-    illegalParkingSec: number; redLineParkingSec: number; redLineDistance: number;
+    illegalParkingSec: number; redLineParkingSec: number; redLineDistance: number; jaywalkSec: number;
   };
+  fines: Record<string, number>;
+  report: {
+    witnessRange: number; cancelExtraRange: number; maxWitnesses: number;
+    delaySec: Record<'high' | 'medium' | 'low', number>;
+    circleRadius: Record<'high' | 'medium' | 'low', number>;
+    showSec: Record<'high' | 'medium' | 'low', number>;
+    caseExpireSec: number; repeatWindowSec: number;
+  };
+  police: {
+    carMaxSpeed: number; carAcceleration: number; carTurnRate: number; carRadius: number; sirenSpeedBonus: number;
+    ticketRange: number; ticketBreakRange: number; ticketHoldSec: number; ticketFreezeSec: number; protectionSec: number;
+    flagrantRange: number; peacePointsPerSec: number; pointsPerCase: number; flagrantBonus: number; repeatBonus: number;
+    overloadUnitPoints: number; sirenHearRange: number; aiSightRange: number; aiStartDelaySec: number;
+  };
+  pedestrians: { perBlock: Record<ZoneKind, number>; speed: [number, number]; hitSpeed: number; hitRadius: number };
+  tow: { redLineDelaySec: number; normalDelaySec: number; fee: number; yardRange: number };
+  bots: { count: number; redLightRunChance: number; parkChance: number; parkSec: [number, number] };
   cargo: {
     tiers: { weight: number; base: number; name: string; examples: string[] }[];
     bikeLegalLoad: number; bikeMaxLoad: number; bikeSlowPerUnit: number; overloadTurnPenaltyPerUnit: number;
