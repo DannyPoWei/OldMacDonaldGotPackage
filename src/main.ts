@@ -15,8 +15,25 @@ import { Minimap } from './ui/Minimap';
 import { RoundUi } from './ui/RoundUi';
 import { GameAudio } from './ui/Audio';
 import { FixedStepper } from './core/GameLoop';
+import { angleDiff, lerp } from './core/math';
+import type { CourierState } from './sim/Courier';
 
 const LOCAL_ID = 'p1';
+
+interface Pose { x: number; z: number; y: number; heading: number; bx: number; bz: number; bh: number }
+const capturePose = (c: CourierState): Pose => ({ x: c.x, z: c.z, y: c.y, heading: c.heading, bx: c.bike.x, bz: c.bike.z, bh: c.bike.heading });
+const lerpAngle = (a: number, b: number, t: number) => a + angleDiff(a, b) * t;
+function interpolate(c: CourierState, p: Pose | undefined, t: number): CourierState {
+  if (!p || t >= 1) return c;
+  // 瞬間移動（例如新的一局）不內插
+  if (Math.hypot(c.x - p.x, c.z - p.z) > 5) return c;
+  return {
+    ...c,
+    x: lerp(p.x, c.x, t), z: lerp(p.z, c.z, t), y: lerp(p.y, c.y, t), heading: lerpAngle(p.heading, c.heading, t),
+    bike: { ...c.bike, x: lerp(p.bx, c.bike.x, t), z: lerp(p.bz, c.bike.z, t), heading: lerpAngle(p.bh, c.bike.heading, t) },
+  };
+}
+const prevPose = new Map<string, Pose>();
 
 function boot() {
   const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -113,12 +130,16 @@ function boot() {
       const steps = stepper.advance(frameDt);
       for (let i = 0; i < steps; i++) {
         net.sendInput(input.read(rig.yaw));
+        for (const c of net.latest().couriers) prevPose.set(c.id, capturePose(c));
         net.tick(stepper.dt);
       }
     }
 
     const snap = net.latest();
-    const me = snap.couriers.find((c) => c.id === LOCAL_ID)!;
+    // 畫面用的狀態：在上一步與這一步之間內插，移動才會平順（模擬每秒 60 步，螢幕可能更快）
+    const alpha = started ? stepper.alpha : 1;
+    const shown = snap.couriers.map((c) => interpolate(c, prevPose.get(c.id), alpha));
+    const me = shown.find((c) => c.id === LOCAL_ID)!;
 
     // 事件 → 提示與音效
     const events = net.drainEvents();
@@ -139,14 +160,13 @@ function boot() {
       audio.beep(true);
     } else if (phase === 'intro') lastCountdown = -1;
 
-    for (const c of snap.couriers) {
+    for (const c of shown) {
       let v = views.get(c.id);
       if (!v) views.set(c.id, (v = new CourierView(scene, c)));
       v.sync(c, (x, z) => map.groundHeightAt(x, z), Math.min(frameDt, 0.1), snap.time);
     }
     if (me.bumped > 0.35 && snap.time - lastBump > 0.5) {
       lastBump = snap.time;
-      rig.shake = 1;
       audio.bump();
     }
     if (me.waiting) {
@@ -172,8 +192,8 @@ function boot() {
     const action = snap.phase === 'playing' ? world.findInteraction(me) : null;
     hud.update(me, snap.time, engine.getFps(), action, snap.phase === 'playing');
     roundUi.update(snap, me);
-    minimap.drawMini(me, snap.couriers, snap.time, specs);
-    if (bigmapWrap.classList.contains('show')) minimap.drawBig(me, snap.couriers, snap.time, specs);
+    minimap.drawMini(me, shown, snap.time, specs);
+    if (bigmapWrap.classList.contains('show')) minimap.drawBig(me, shown, snap.time, specs);
     audio.update(me.mode === 'ride' && snap.phase === 'playing', Math.abs(me.bike.speed) / 15, me.bike.boosting, me.horn);
 
     scene.render();

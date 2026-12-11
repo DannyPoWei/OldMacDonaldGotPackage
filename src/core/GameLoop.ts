@@ -19,4 +19,9 @@ export class FixedStepper {
     if (steps === CONFIG.sim.maxStepsPerFrame) this.acc = 0;
     return steps;
   }
+
+  /** 距離下一步模擬還差多少（0..1），畫面用來在兩步之間內插，避免畫面一頓一頓 */
+  get alpha() {
+    return this.acc / this.dt;
+  }
 }

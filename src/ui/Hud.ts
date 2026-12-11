@@ -69,7 +69,7 @@ export class Hud {
       const left = info.requiredSec() - (v.timers[type] ?? 0);
       parts.push(left > 0 ? `${name} <small>${left.toFixed(1)} 秒後成立</small>` : `<b>${name}</b>`);
     }
-    this.el.warn.innerHTML = parts.length ? `⚠ ${parts.join('、')}<br><small>（第 3 階段起被路人看到會報警）</small>` : '';
+    this.el.warn.innerHTML = parts.length ? `⚠ ${parts.join('、')}` : '';
 
     // 提示
     let hint = '';

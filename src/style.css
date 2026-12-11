@@ -4,10 +4,10 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ed1f5;
 #game { width: 100vw; height: 100vh; display: block; outline: none; touch-action: none; }
 
 #hud { position: fixed; inset: 0; pointer-events: none; }
-.panel { position: absolute; top: 14px; left: 14px; min-width: 250px; padding: 12px 14px;
+.panel { position: absolute; top: 14px; left: 14px; width: 300px; height: 232px; overflow: hidden; padding: 12px 14px;
   background: rgba(20, 24, 34, 0.62); border-radius: 14px; backdrop-filter: blur(4px);
   text-shadow: 0 1px 2px rgba(0,0,0,0.5); font-size: 14px; }
-.panel .row { margin: 4px 0; display: flex; align-items: center; gap: 8px; }
+.panel .row { margin: 4px 0; display: flex; align-items: center; gap: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 20px; }
 .panel .big { font-size: 18px; font-weight: 700; }
 .speedrow .speed { font-size: 40px; font-weight: 800; min-width: 72px; text-align: right; font-variant-numeric: tabular-nums; }
 .speedrow .unit { opacity: 0.8; }
@@ -23,8 +23,7 @@ small { opacity: 0.75; }
 .boost .bar { flex: 1; height: 8px; background: rgba(255,255,255,0.2); border-radius: 4px; overflow: hidden; }
 #hud-boost-fill { height: 100%; width: 100%; background: #4fc3ff; transition: width 0.1s; }
 #hud-boost-fill.active { background: #ff8a1c; }
-.warn { color: #ffd166; font-weight: 700; min-height: 0; }
-.warn:empty { display: none; }
+.panel .row.warn { color: #ffd166; font-weight: 700; display: block; white-space: normal; height: 40px; line-height: 20px; overflow: hidden; }
 
 #minimap-wrap { position: absolute; top: 14px; right: 14px; width: 220px; height: 220px; pointer-events: auto; }
 #minimap { width: 220px; height: 220px; border-radius: 50%; box-shadow: 0 4px 16px rgba(0,0,0,0.35); }

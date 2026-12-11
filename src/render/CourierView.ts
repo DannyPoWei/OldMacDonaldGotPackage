@@ -264,7 +264,7 @@ export class CourierView {
     this.lastBikeX = b.x;
     this.lastBikeZ = b.z;
     this.scooter.boostFlame.isVisible = b.boosting;
-    if (b.boosting) this.scooter.boostFlame.scaling.y = 0.8 + Math.random() * 0.5;
+    if (b.boosting) this.scooter.boostFlame.scaling.y = 1 + Math.sin(time * 30) * 0.15;
     this.shadowBike.position.set(b.x, bikeY + 0.03, b.z);
     this.shadowBike.rotation.y = b.heading;
 

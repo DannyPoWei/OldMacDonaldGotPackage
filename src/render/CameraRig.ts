@@ -22,7 +22,6 @@ export class CameraRig {
   private pos = new Vector3();
   private target = new Vector3();
   private initialized = false;
-  shake = 0;
 
   constructor(scene: Scene, private map: MapData) {
     this.camera = new TargetCamera('cam', new Vector3(0, 10, -10), scene);
@@ -83,18 +82,7 @@ export class CameraRig {
     this.pos.addInPlace(desired.subtract(this.pos).scale(k));
     this.target.addInPlace(tgt.subtract(this.target).scale(smoothFactor(14, dt)));
 
-    this.shake = Math.max(0, this.shake - dt * 2);
-    const sh = this.shake * 0.35;
-    this.camera.position.set(
-      this.pos.x + (Math.random() - 0.5) * sh,
-      this.pos.y + (Math.random() - 0.5) * sh,
-      this.pos.z + (Math.random() - 0.5) * sh,
-    );
+    this.camera.position.copyFrom(this.pos);
     this.camera.setTarget(this.target);
-
-    // 速度感：騎快時視野稍微拉寬
-    const speedFactor = riding ? clamp(Math.abs(c.bike.speed) / CONFIG.bike.maxSpeed, 0, 1.4) : 0;
-    const fov = cc.fov + speedFactor * 0.12;
-    this.camera.fov += (fov - this.camera.fov) * smoothFactor(4, dt);
   }
 }
