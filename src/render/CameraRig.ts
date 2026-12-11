@@ -14,7 +14,6 @@ export class CameraRig {
   readonly camera: TargetCamera;
   /** 攝影機水平朝向（也是步行時的「前方」） */
   yaw = 0;
-  private pitch = 0;
   private zoom = 1;
   /** 設成 true：把視角轉到車子（或人）後方 */
   snapBehind = false;
@@ -37,7 +36,7 @@ export class CameraRig {
     const riding = c.mode === 'ride' || c.mode === 'dismounting';
 
     this.zoom = clamp(this.zoom * (1 + mouse.wheel * 0.1), cc.minZoom, cc.maxZoom);
-    this.pitch = clamp(this.pitch - mouse.dy * 0.004, -0.35, 0.6);
+    // 視角拖曳目前只限水平（不改俯仰角）
 
     // 視角只跟著右鍵拖曳轉動；騎車轉彎時視角不會自己轉（按 V 可一次轉到車後方）
     this.yaw += mouse.dx * cc.rotateSpeed;
@@ -52,7 +51,7 @@ export class CameraRig {
     }
 
     const dist = (riding ? cc.rideDistance : cc.walkDistance) * this.zoom;
-    const height = (riding ? cc.rideHeight : cc.walkHeight) * this.zoom + this.pitch * dist;
+    const height = (riding ? cc.rideHeight : cc.walkHeight) * this.zoom;
     const tgt = new Vector3(c.x, c.y + (riding ? 1.3 : 1.2), c.z);
 
     let desired: Vector3;

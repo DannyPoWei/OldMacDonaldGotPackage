@@ -1,8 +1,8 @@
 import { CONFIG } from '../config/config';
 import { Rng } from '../core/rng';
 import { MapData } from '../map/MapData';
-import { createCourier, setNotice, stepCourier, type CourierState } from './Courier';
-import { cargoWeight, OrderFactory, urgentLimitSec, type Order } from './Orders';
+import { bikeOrders, createCourier, handOrders, setNotice, stepCourier, type CourierMode, type CourierState } from './Courier';
+import { canCarryOnFoot, cargoWeight, OrderFactory, urgentLimitSec, type Order } from './Orders';
 import { emptyInput, type PlayerInput } from './types';
 
 export type Phase = 'intro' | 'countdown' | 'playing' | 'results';
@@ -10,6 +10,8 @@ export type Phase = 'intro' | 'countdown' | 'playing' | 'results';
 /** 遊戲事件：給畫面做特效、音效、提示。連線時用「可靠通道」送。 */
 export type GameEvent =
   | { type: 'pickup'; courierId: string; order: Order }
+  | { type: 'doorbell'; courierId: string; order: Order; who: string }
+  | { type: 'deliveryCancelled'; courierId: string; order: Order }
   | { type: 'delivered'; courierId: string; order: Order; points: number; onTime: boolean; rush: boolean }
   | { type: 'urgentSpawn'; order: Order }
   | { type: 'urgentExpired'; order: Order; courierId: string | null }
@@ -29,6 +31,11 @@ export interface WorldSnapshot {
   urgent: Order | null;
   couriers: CourierState[];
 }
+
+export type InteractionKind = 'pickup' | 'deliver' | 'takeFromBike' | 'needDismount';
+export interface Interaction { kind: InteractionKind; order: Order }
+
+const RECIPIENTS = ['阿嬤', '林先生', '老闆娘', '小朋友', '工讀生', '張太太', '大學生', '阿伯'];
 
 const INTRO_LINES = [
   '今天貨很多，誰送得最多，晚上請喝珍奶！',
@@ -59,6 +66,7 @@ export class World {
   private rng: Rng;
   private orders: OrderFactory;
   private round = 0;
+  private prevMode = new Map<string, CourierMode>();
 
   constructor(map: MapData, seed = 1) {
     this.map = map;
@@ -130,7 +138,14 @@ export class World {
       const raw = this.inputs.get(c.id) ?? emptyInput();
       const input = canMove ? raw : { ...emptyInput(), cameraYaw: raw.cameraYaw, toggleBikeCount: c.lastToggleCount };
       stepCourier(c, input, this.map, dt);
-      if (canMove) this.stepInteraction(c, input, dt);
+      const prev = this.prevMode.get(c.id);
+      if (prev === 'dismounting' && c.mode === 'walk') this.grabForNearestDropoff(c);
+      this.prevMode.set(c.id, c.mode);
+      if (c.mode === 'ride' && cargoWeight(c.cargo) > CONFIG.cargo.bikeLegalLoad) for (const o of c.cargo) o.overloaded = true;
+      if (canMove) {
+        this.stepWaiting(c, dt);
+        this.stepInteraction(c, input, dt);
+      }
     }
     if (canMove) this.stepOrders();
   }
@@ -140,49 +155,96 @@ export class World {
   // ---------------------------------------------------------------------------
   private stepInteraction(c: CourierState, input: PlayerInput, dt: number) {
     const it = c.interact;
-    const busy = c.mode === 'mounting' || c.mode === 'dismounting';
-    const target = busy ? null : this.findInteraction(c);
+    const busy = c.mode === 'mounting' || c.mode === 'dismounting' || c.waiting !== null;
+    const found = busy ? null : this.findInteraction(c);
+    const target = found && found.kind !== 'needDismount' ? found : null;
     if (!input.interactHeld || !target || (it.kind && (it.kind !== target.kind || it.orderId !== target.order.id))) {
       it.kind = null;
       it.progress = 0;
-      if (!input.interactHeld || !target) return;
-    }
-    // 超重：不能取貨
-    if (target.kind === 'pickup') {
-      const w = cargoWeight(c.cargo) + target.order.weight;
-      const max = c.mode === 'walk' ? CONFIG.cargo.walkMaxLoad : CONFIG.cargo.bikeMaxLoad;
-      if (w > max) {
-        setNotice(c, c.mode === 'walk'
-          ? `拿不動了！步行最多 ${CONFIG.cargo.walkMaxLoad} 單位`
-          : `機車載不下了！最多 ${CONFIG.cargo.bikeMaxLoad} 單位`);
+      if (!input.interactHeld || !target) {
+        if (input.interactHeld && found?.kind === 'needDismount' && c.noticeTimer <= 0) {
+          setNotice(c, '要下車把貨拿過去！先把機車停好（按 F 下車）');
+        }
         return;
       }
     }
-    it.kind = target.kind;
+    // 拿不動／載不下
+    if (target.kind === 'pickup' || target.kind === 'takeFromBike') {
+      const w = target.order.weight;
+      if (target.kind === 'pickup' && cargoWeight(c.cargo) + w > CONFIG.cargo.bikeMaxLoad) {
+        setNotice(c, `外送箱裝不下了！總共最多 ${CONFIG.cargo.bikeMaxLoad} 單位`);
+        return;
+      }
+      if (c.mode === 'walk' && !canCarryOnFoot(cargoWeight(handOrders(c)), w)) {
+        setNotice(c, `手上拿不下了！步行最多 ${CONFIG.cargo.walkMaxLoad} 單位（空手可以硬搬一件重件）`);
+        return;
+      }
+    }
+    it.kind = target.kind as 'pickup' | 'deliver' | 'takeFromBike';
     it.orderId = target.order.id;
     it.progress += dt / CONFIG.delivery.interactHoldSec;
     if (it.progress < 1) return;
     it.kind = null;
     it.progress = 0;
     if (target.kind === 'pickup') this.pickup(c, target.order);
-    else this.deliver(c, target.order);
+    else if (target.kind === 'takeFromBike') {
+      c.hand.push(target.order.id);
+      setNotice(c, `從車上拿起：${target.order.item}`, 1.5);
+    } else this.ringDoorbell(c, target.order);
   }
 
-  /** 找出這位送貨員現在可以做的事（送貨優先） */
-  findInteraction(c: CourierState): { kind: 'pickup' | 'deliver'; order: Order } | null {
-    const range = CONFIG.delivery.interactRange;
-    const near = (pid: number) => {
-      const p = this.map.points[pid];
-      return Math.hypot(p.x - c.x, p.z - c.z) <= range;
-    };
-    for (const o of c.cargo) if (near(o.dropoffId)) return { kind: 'deliver', order: o };
-    if (this.urgent && near(this.urgent.pickupId)) return { kind: 'pickup', order: this.urgent };
-    for (const o of c.board) if (near(o.pickupId)) return { kind: 'pickup', order: o };
+  private nearPoint(c: CourierState, pid: number, extra = 0) {
+    const p = this.map.points[pid];
+    return Math.hypot(p.x - c.x, p.z - c.z) <= CONFIG.delivery.interactRange + extra;
+  }
+
+  /**
+   * 找出這位送貨員現在可以做的事。
+   * 送貨：一定要下車、把貨拿在手上走過去；騎車到目的地只會提示「要下車」。
+   */
+  findInteraction(c: CourierState): Interaction | null {
+    if (c.waiting) return null;
+    const walking = c.mode === 'walk';
+    if (walking) {
+      for (const o of handOrders(c)) if (this.nearPoint(c, o.dropoffId)) return { kind: 'deliver', order: o };
+    }
+    if (this.urgent && this.nearPoint(c, this.urgent.pickupId)) return { kind: 'pickup', order: this.urgent };
+    for (const o of c.board) if (this.nearPoint(c, o.pickupId)) return { kind: 'pickup', order: o };
+    if (walking) {
+      const onBike = bikeOrders(c);
+      if (onBike.length && Math.hypot(c.bike.x - c.x, c.bike.z - c.z) <= CONFIG.bike.mountRange) {
+        // 優先拿「目的地離這裡最近」的貨
+        onBike.sort((a, b) => this.distTo(c, a.dropoffId) - this.distTo(c, b.dropoffId));
+        return { kind: 'takeFromBike', order: onBike[0] };
+      }
+    } else {
+      for (const o of c.cargo) if (this.nearPoint(c, o.dropoffId, 4)) return { kind: 'needDismount', order: o };
+    }
     return null;
+  }
+
+  private distTo(c: CourierState, pid: number) {
+    const p = this.map.points[pid];
+    return Math.hypot(p.x - c.x, p.z - c.z);
+  }
+
+  /** 下車時自動拿起「目的地就在附近」的貨（拿得動的話） */
+  private grabForNearestDropoff(c: CourierState) {
+    const onBike = bikeOrders(c).sort((a, b) => this.distTo(c, a.dropoffId) - this.distTo(c, b.dropoffId));
+    const taken: string[] = [];
+    for (const o of onBike) {
+      if (this.distTo(c, o.dropoffId) > CONFIG.delivery.handGrabRadius) break;
+      if (!canCarryOnFoot(cargoWeight(handOrders(c)), o.weight)) continue;
+      c.hand.push(o.id);
+      taken.push(o.item);
+    }
+    if (taken.length) setNotice(c, `拿起：${taken.join('、')}，走過去送貨吧`, 2);
   }
 
   private pickup(c: CourierState, o: Order) {
     o.pickedAt = this.phaseTime;
+    c.cargo.push(o);
+    if (c.mode === 'walk') c.hand.push(o.id);
     if (o === this.urgent) {
       this.urgent = null;
       o.expiresAt = null;
@@ -190,15 +252,43 @@ export class World {
       c.board = c.board.filter((b) => b !== o);
       this.fillBoard(c);
     }
-    c.cargo.push(o);
     c.stats.maxLoad = Math.max(c.stats.maxLoad, cargoWeight(c.cargo));
     this.events.push({ type: 'pickup', courierId: c.id, order: o });
+  }
+
+  /** 按門鈴：等警衛或收件人出來（隨機秒數） */
+  private ringDoorbell(c: CourierState, o: Order) {
+    const d = CONFIG.delivery;
+    const p = this.map.points[o.dropoffId];
+    const guard = this.rng.chance(d.guardChance);
+    const who = guard ? `${p.name}的警衛` : this.rng.pick(RECIPIENTS);
+    const total = this.rng.range(d.recipientWaitSec[0], d.recipientWaitSec[1]);
+    c.waiting = { orderId: o.id, remaining: total, total, who };
+    this.events.push({ type: 'doorbell', courierId: c.id, order: o, who });
+  }
+
+  private stepWaiting(c: CourierState, dt: number) {
+    const w = c.waiting;
+    if (!w) return;
+    const o = c.cargo.find((x) => x.id === w.orderId);
+    if (!o || !c.hand.includes(o.id) || c.mode !== 'walk' || !this.nearPoint(c, o.dropoffId, 1.5)) {
+      c.waiting = null;
+      if (o) {
+        setNotice(c, `${w.who}出來沒看到人……要在原地等喔！`, 3);
+        this.events.push({ type: 'deliveryCancelled', courierId: c.id, order: o });
+      }
+      return;
+    }
+    w.remaining -= dt;
+    if (w.remaining <= 0) {
+      c.waiting = null;
+      this.deliver(c, o);
+    }
   }
 
   private deliver(c: CourierState, o: Order) {
     const d = CONFIG.delivery;
     const elapsed = this.phaseTime - (o.pickedAt ?? this.phaseTime);
-    const overloaded = c.mode === 'ride' && cargoWeight(c.cargo) > CONFIG.cargo.bikeLegalLoad;
     let points = o.base;
     let onTime = false;
     if (o.urgent) {
@@ -213,11 +303,12 @@ export class World {
     if (rush) points *= d.rushHourMultiplier;
     points = Math.round(points);
     c.cargo = c.cargo.filter((x) => x !== o);
+    c.hand = c.hand.filter((id) => id !== o.id);
     c.score += points;
     c.stats.delivered++;
     if (onTime) c.stats.onTime++;
     if (o.urgent) c.stats.urgentDelivered++;
-    if (overloaded) c.stats.overloadedDeliveries++;
+    if (o.overloaded) c.stats.overloadedDeliveries++;
     c.stats.bestDelivery = Math.max(c.stats.bestDelivery, points);
     this.events.push({ type: 'delivered', courierId: c.id, order: o, points, onTime, rush });
   }
@@ -225,7 +316,11 @@ export class World {
   private fillBoard(c: CourierState) {
     while (c.board.length < CONFIG.delivery.boardSize) {
       const avoid = c.board.map((o) => o.pickupId).filter((id) => id !== 0);
-      c.board.push(this.orders.create(false, this.phaseTime, avoid));
+      const o = this.orders.create(false, this.phaseTime, avoid);
+      // 顏色不要跟身上的貨、其他訂單重複
+      const used = new Set([...c.board, ...c.cargo].map((x) => x.color));
+      o.color = CONFIG.delivery.orderColors.find((col) => !used.has(col)) ?? o.color;
+      c.board.push(o);
     }
   }
 
@@ -244,6 +339,8 @@ export class World {
       for (const o of c.cargo) {
         if (o.urgent && o.pickedAt !== null && t - o.pickedAt > urgentLimitSec(o)) {
           c.cargo = c.cargo.filter((x) => x !== o);
+          c.hand = c.hand.filter((id) => id !== o.id);
+          if (c.waiting?.orderId === o.id) c.waiting = null;
           setNotice(c, `急件「${o.item}」逾時，訂單取消了…`, 3);
           this.events.push({ type: 'urgentExpired', order: o, courierId: c.id });
         }

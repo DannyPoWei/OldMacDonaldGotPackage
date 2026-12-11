@@ -6,7 +6,8 @@ import { LocalTransport, type NetTransport } from './net/NetTransport';
 import { InputManager } from './input/InputManager';
 import { MapRenderer } from './render/MapRenderer';
 import { TrafficLightView } from './render/TrafficLightView';
-import { CourierView } from './render/CourierView';
+import { Character, CourierView } from './render/CourierView';
+import { hex } from './render/MeshBatcher';
 import { CameraRig } from './render/CameraRig';
 import { MarkerView, markersFor } from './render/MarkerView';
 import { Hud } from './ui/Hud';
@@ -48,6 +49,10 @@ function boot() {
   const markers = new MarkerView(scene, map);
   markers.buildStatic();
   const views = new Map<string, CourierView>();
+  // 出來收貨的人（警衛或收件人）
+  const recipient = new Character(scene, 'recipient', hex('#5b7bd5'));
+  recipient.root.setEnabled(false);
+  let recipientPhase = 0;
   const rig = new CameraRig(scene, map);
   const input = new InputManager(canvas);
   const hud = new Hud(map);
@@ -121,6 +126,7 @@ function boot() {
     for (const e of events) {
       if (e.type === 'pickup' && e.courierId === LOCAL_ID) audio.pickup();
       if (e.type === 'delivered' && e.courierId === LOCAL_ID) audio.deliver();
+      if (e.type === 'doorbell' && e.courierId === LOCAL_ID) audio.doorbell();
       if (e.type === 'urgentSpawn' || e.type === 'rushHour') audio.urgent();
       if (e.type === 'urgentExpired' && e.courierId === LOCAL_ID) audio.fail();
       if (e.type === 'phase') phase = e.phase;
@@ -143,10 +149,26 @@ function boot() {
       rig.shake = 1;
       audio.bump();
     }
+    if (me.waiting) {
+      const o = me.cargo.find((x) => x.id === me.waiting!.orderId);
+      const p = o ? map.points[o.dropoffId] : null;
+      const t = 1 - me.waiting.remaining / me.waiting.total;
+      if (p && t > 0.55) {
+        // 從送貨點後方走出來
+        const k = Math.min(1, (t - 0.55) / 0.35);
+        const dx = me.x - p.x, dz = me.z - p.z;
+        const d = Math.hypot(dx, dz) || 1;
+        recipient.root.setEnabled(true);
+        recipient.root.position.set(p.x - (dx / d) * (2 - k * 1.2), map.groundHeightAt(p.x, p.z), p.z - (dz / d) * (2 - k * 1.2));
+        recipient.root.rotation.y = Math.atan2(dx, dz);
+        recipientPhase += frameDt * 6;
+        recipient.poseWalk(recipientPhase, k < 1 ? 1 : 0, false);
+      } else recipient.root.setEnabled(false);
+    } else recipient.root.setEnabled(false);
     rig.update(me, Math.min(frameDt, 0.1), input.consumeMouse());
     lights.update(snap.time);
-    const specs = snap.phase === 'playing' ? markersFor(me, snap.urgent) : [];
-    markers.update(specs, snap.time);
+    const specs = snap.phase === 'playing' ? markersFor(me, snap.urgent, map) : [];
+    markers.update(specs, snap.time, rig.camera.position.x, rig.camera.position.z);
     const action = snap.phase === 'playing' ? world.findInteraction(me) : null;
     hud.update(me, snap.time, engine.getFps(), action, snap.phase === 'playing');
     roundUi.update(snap, me);

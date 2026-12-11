@@ -13,10 +13,14 @@ export interface Order {
   pickupId: number;
   dropoffId: number;
   urgent: boolean;
+  /** 這件貨的代表色：取貨光柱、送貨光柱、車上的箱子、訂單板都用同一個顏色 */
+  color: string;
   /** 守法騎車從取貨點到送貨點的建議時間（秒） */
   suggestedSec: number;
   /** 取貨的遊戲時間（還沒取貨 = null） */
   pickedAt: number | null;
+  /** 載著它的時候曾經超載（結算統計用） */
+  overloaded: boolean;
   /** 急件：沒人取走的話何時消失（遊戲時間） */
   expiresAt: number | null;
 }
@@ -43,6 +47,7 @@ export function legalTripSec(map: MapData, aId: number, bId: number): number {
 
 export class OrderFactory {
   private nextId = 1;
+  private colorIdx = 0;
   constructor(private map: MapData, private rng: Rng) {}
 
   create(urgent: boolean, now: number, avoidPickups: number[] = []): Order {
@@ -75,8 +80,10 @@ export class OrderFactory {
       pickupId: pickup.id,
       dropoffId: dropoff.id,
       urgent,
+      color: urgent ? CONFIG.delivery.urgentColor : CONFIG.delivery.orderColors[this.colorIdx++ % CONFIG.delivery.orderColors.length],
       suggestedSec: legalTripSec(this.map, pickup.id, dropoff.id),
       pickedAt: null,
+      overloaded: false,
       expiresAt: urgent ? now + CONFIG.delivery.urgentIntervalSec : null,
     };
   }
@@ -86,3 +93,8 @@ export class OrderFactory {
 export const urgentLimitSec = (o: Order) => o.suggestedSec * CONFIG.delivery.urgentTimeFactor;
 
 export const cargoWeight = (cargo: Order[]) => cargo.reduce((s, o) => s + o.weight, 0);
+
+/** 步行能不能再多拿這件：最多 3 單位，但手上空著時可以硬搬一件重件 */
+export function canCarryOnFoot(handWeight: number, w: number): boolean {
+  return handWeight + w <= CONFIG.cargo.walkMaxLoad || handWeight === 0;
+}

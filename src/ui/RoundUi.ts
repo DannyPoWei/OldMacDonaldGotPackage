@@ -3,7 +3,6 @@ import type { MapData } from '../map/MapData';
 import type { CourierState } from '../sim/Courier';
 import { cargoWeight, urgentLimitSec, type Order } from '../sim/Orders';
 import type { GameEvent, WorldSnapshot } from '../sim/World';
-import { DROPOFF_COLOR, SLOT_COLORS, URGENT_COLOR } from '../render/MarkerView';
 
 const $ = (id: string) => document.getElementById(id)!;
 const TIER_ICON = ['📨', '📦', '🧺', '🧊'];
@@ -78,20 +77,10 @@ export class RoundUi {
       `<span class="o-item">${TIER_ICON[o.tier]} ${o.item}</span><span class="o-w">${o.weight}</span>` +
       `<span class="o-pts">${o.urgent ? o.base * CONFIG.delivery.urgentMultiplier : o.base} 分</span></div>${extra}</div>`;
 
-    let html = '<div class="o-title">訂單板 <small>（到光柱處按住 E 取貨）</small></div>';
-    me.board.forEach((o, i) => {
-      html += row(o, SLOT_COLORS[i % SLOT_COLORS.length], '',
-        `<div class="o-route">取：${this.pointName(o.pickupId)} <b>${this.dist(me, o.pickupId)}m</b><br>送：${this.pointName(o.dropoffId)}</div>`);
-    });
-    if (snap.urgent) {
-      const u = snap.urgent;
-      html += row(u, URGENT_COLOR, '<b class="urgent">急件 ×2</b>',
-        `<div class="o-route">取：${this.pointName(u.pickupId)} <b>${this.dist(me, u.pickupId)}m</b><br>送：${this.pointName(u.dropoffId)}　限時 ${Math.round(urgentLimitSec(u))} 秒</div>`);
-    }
     const w = cargoWeight(me.cargo);
     const legal = CONFIG.cargo.bikeLegalLoad;
     const cls = w > legal ? 'over' : '';
-    html += `<div class="o-title">身上的貨 <span class="load ${cls}">載重 ${w} / ${legal}${w > legal ? ' 超載！' : ''}</span></div>`;
+    let html = `<div class="o-title">我的貨 <span class="load ${cls}">載重 ${w} / ${legal}${w > legal ? ' 超載！' : ''}</span></div>`;
     if (!me.cargo.length) html += '<div class="o-empty">還沒有貨，去取貨吧！</div>';
     for (const o of me.cargo) {
       const el = t - (o.pickedAt ?? t);
@@ -101,9 +90,20 @@ export class RoundUi {
       const timeTxt = o.urgent
         ? `<span class="${left < 10 ? 'warn-t' : ''}">剩 ${Math.max(0, Math.ceil(left))} 秒</span>`
         : left > 0 ? `準時獎勵 剩 ${Math.ceil(left)} 秒` : '<span class="muted">已超過建議時間</span>';
-      html += row(o, o.urgent ? URGENT_COLOR : DROPOFF_COLOR, o.urgent ? '<b class="urgent">急件</b>' : '',
+      const where = me.hand.includes(o.id) ? '<span class="tag hand">✋ 手上</span>' : '<span class="tag bike">🛵 車上</span>';
+      html += row(o, o.color, `${where}${o.urgent ? '<b class="urgent">急件</b>' : ''}`,
         `<div class="o-route">送：${this.pointName(o.dropoffId)} <b>${this.dist(me, o.dropoffId)}m</b>　${timeTxt}</div>` +
-        `<div class="o-bar"><div style="width:${Math.round(pct * 100)}%;background:${o.urgent ? URGENT_COLOR : DROPOFF_COLOR}"></div></div>`);
+        `<div class="o-bar"><div style="width:${Math.round(pct * 100)}%;background:${o.color}"></div></div>`);
+    }
+    html += '<div class="o-title">訂單板 <small>（到同色光柱按住 E 取貨）</small></div>';
+    me.board.forEach((o) => {
+      html += row(o, o.color, '',
+        `<div class="o-route">取 ${this.pointName(o.pickupId)} <b>${this.dist(me, o.pickupId)}m</b> → 送 ${this.pointName(o.dropoffId)}</div>`);
+    });
+    if (snap.urgent) {
+      const u = snap.urgent;
+      html += row(u, u.color, '<b class="urgent">急件 ×2</b>',
+        `<div class="o-route">取 ${this.pointName(u.pickupId)} <b>${this.dist(me, u.pickupId)}m</b> → 送 ${this.pointName(u.dropoffId)}　限時 ${Math.round(urgentLimitSec(u))} 秒</div>`);
     }
     html += '<div class="o-foot">Tab 隱藏／顯示訂單板</div>';
     if (html !== this.lastOrdersHtml) {
@@ -161,6 +161,12 @@ export class RoundUi {
             const tags = [e.order.urgent ? '急件 ×2' : e.onTime ? '準時' : '', e.rush ? '尖峰 ×1.5' : ''].filter(Boolean).join('・');
             this.toast(`<span class="big-pts">+${e.points}</span> ${e.order.item} 送達！${tags ? `<small>（${tags}）</small>` : ''}`, 'deliver');
           }
+          break;
+        case 'doorbell':
+          if (e.courierId === meId) this.toast(`🔔 叮咚！等${e.who}出來收貨…`, 'pick');
+          break;
+        case 'deliveryCancelled':
+          if (e.courierId === meId) this.toast('收件人出來沒看到人，再按一次門鈴吧', 'muted');
           break;
         case 'urgentSpawn':
           this.toast(`🚨 王老先生：急件！${e.order.item}，分數 ×2，先搶先贏！`, 'urgent');

@@ -3,7 +3,7 @@ import { Surface, type MapData } from '../map/MapData';
 import type { CourierState } from '../sim/Courier';
 import { lightStateAt } from '../sim/TrafficLights';
 import { VIOLATIONS, type ViolationType } from '../sim/Violations';
-import type { Order } from '../sim/Orders';
+import type { Interaction } from '../sim/World';
 
 const SURFACE_NAMES: Record<Surface, string> = {
   [Surface.Grass]: '草地',
@@ -36,7 +36,7 @@ export class Hud {
 
   constructor(private map: MapData) {}
 
-  update(c: CourierState, time: number, fps: number, action: { kind: 'pickup' | 'deliver'; order: Order } | null, playing: boolean) {
+  update(c: CourierState, time: number, fps: number, action: Interaction | null, playing: boolean) {
     const riding = c.mode === 'ride';
     const modeText = { ride: '🛵 騎車中', walk: '🚶 步行中', mounting: '上車中…', dismounting: '下車中…' }[c.mode];
     this.el.mode.textContent = modeText;
@@ -85,10 +85,18 @@ export class Hud {
     }
     if (playing && action) {
       const o = action.order;
+      const dot = `<span class="cdot" style="background:${o.color}"></span>`;
       const p = this.map.points[action.kind === 'pickup' ? o.pickupId : o.dropoffId];
-      hint = action.kind === 'pickup'
-        ? `按住 <b>E</b> 取貨：${o.urgent ? '🚨急件 ' : ''}${o.item}（${o.weight} 單位）＠${p.name}`
-        : `按住 <b>E</b> 送達：${o.item} → ${p.name}`;
+      switch (action.kind) {
+        case 'pickup': hint = `按住 <b>E</b> 取貨：${dot}${o.urgent ? '🚨急件 ' : ''}${o.item}（${o.weight} 單位）＠${p.name}`; break;
+        case 'deliver': hint = `按住 <b>E</b> 按門鈴交貨：${dot}${o.item} → ${p.name}`; break;
+        case 'takeFromBike': hint = `按住 <b>E</b> 從車上拿貨：${dot}${o.item}（送到 ${p.name}）`; break;
+        case 'needDismount': hint = `${dot}${p.name}到了！停好車，按 <b>F</b> 下車把貨拿過去`; break;
+      }
+    }
+    if (playing && c.waiting) {
+      const w = c.waiting;
+      hint = `🔔 已按門鈴，等${w.who}出來收貨…（別走開）`;
     }
     if (c.noticeTimer > 0) hint = `⚠ ${c.notice}`;
     this.el.hint.innerHTML = hint;
@@ -97,9 +105,14 @@ export class Hud {
 
     const busy = c.mode === 'mounting' || c.mode === 'dismounting';
     const interacting = c.interact.kind !== null && c.interact.progress > 0;
-    this.el.progress.style.display = busy || interacting ? 'block' : 'none';
-    if (busy) this.el.progressFill.style.width = `${Math.round(Math.min(1, c.modeProgress) * 100)}%`;
-    else if (interacting) this.el.progressFill.style.width = `${Math.round(Math.min(1, c.interact.progress) * 100)}%`;
+    const waiting = c.waiting !== null;
+    this.el.progress.style.display = busy || interacting || waiting ? 'block' : 'none';
+    let pct = 0;
+    if (busy) pct = c.modeProgress;
+    else if (interacting) pct = c.interact.progress;
+    else if (c.waiting) pct = 1 - c.waiting.remaining / c.waiting.total;
+    this.el.progressFill.style.width = `${Math.round(Math.min(1, pct) * 100)}%`;
+    this.el.progressFill.classList.toggle('wait', waiting);
 
     this.el.fps.textContent = `${Math.round(fps)} FPS`;
   }

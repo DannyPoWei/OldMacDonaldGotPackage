@@ -4,7 +4,7 @@ import {
 import { CONFIG } from '../config/config';
 import { clamp } from '../core/math';
 import type { CourierState } from '../sim/Courier';
-import { cargoWeight } from '../sim/Orders';
+import { cargoWeight, type Order } from '../sim/Orders';
 import { hex } from './MeshBatcher';
 
 function mat(scene: Scene, name: string, c: Color3, emissive = 0): StandardMaterial {
@@ -16,7 +16,7 @@ function mat(scene: Scene, name: string, c: Color3, emissive = 0): StandardMater
 }
 
 /** 大頭短身的卡通角色 */
-class Character {
+export class Character {
   root: TransformNode;
   private legL: TransformNode;
   private legR: TransformNode;
@@ -176,7 +176,8 @@ export class CourierView {
   private walkPhase = 0;
   private cargoNode: TransformNode;
   private cargoKey = '';
-  private cargoMats: StandardMaterial[];
+  private handNode: TransformNode;
+  private cargoMats = new Map<string, StandardMaterial>();
   private scene: Scene;
   private lastBikeX = 0;
   private lastBikeZ = 0;
@@ -204,34 +205,49 @@ export class CourierView {
     this.lastBikeZ = state.bike.z;
     this.scene = scene;
     this.cargoNode = new TransformNode(`cargo-${state.id}`, scene);
-    this.cargoMats = ['#ffd166', '#c8955a', '#5aa9e6', '#f1f1f1'].map((c, i) => mat(scene, `cargoMat-${state.id}-${i}`, hex(c)));
+    this.handNode = new TransformNode(`hand-${state.id}`, scene);
   }
 
-  /** 車上（或手上）的貨物堆：越重的箱子越大，超載時會搖晃 */
+  private colorMat(color: string) {
+    let m = this.cargoMats.get(color);
+    if (!m) this.cargoMats.set(color, (m = mat(this.scene, `cargoMat-${color}`, hex(color))));
+    return m;
+  }
+
+  private buildStack(node: TransformNode, orders: Order[], idPrefix: string) {
+    for (const ch of node.getChildMeshes()) ch.dispose();
+    let y = 0;
+    [...orders].sort((a, b) => b.weight - a.weight).forEach((o, i) => {
+      const size = 0.3 + o.weight * 0.13;
+      const box = MeshBuilder.CreateBox(`${idPrefix}-${o.id}`, { width: size * 1.1, height: size, depth: size }, this.scene);
+      box.material = this.colorMat(o.color);
+      box.parent = node;
+      box.position.set(i % 2 ? 0.05 : -0.05, y + size / 2, 0);
+      box.rotation.y = (i % 3) * 0.2 - 0.2;
+      box.isPickable = false;
+      y += size;
+    });
+  }
+
+  /** 外送箱上的貨（每件貨用它自己的顏色）與手上的貨；超載時車上的貨會搖晃 */
   private syncCargo(s: CourierState, riding: boolean, time: number) {
-    const key = s.cargo.map((o) => o.id).join(',');
+    const onBike = s.cargo.filter((o) => !s.hand.includes(o.id));
+    const inHand = s.cargo.filter((o) => s.hand.includes(o.id));
+    const key = onBike.map((o) => o.id).join(',') + '|' + inHand.map((o) => o.id).join(',');
     if (key !== this.cargoKey) {
       this.cargoKey = key;
-      for (const ch of this.cargoNode.getChildMeshes()) ch.dispose();
-      let y = 0;
-      const sorted = [...s.cargo].sort((a, b) => b.weight - a.weight);
-      sorted.forEach((o, i) => {
-        const size = 0.3 + o.weight * 0.13;
-        const box = MeshBuilder.CreateBox(`cargoBox-${s.id}-${o.id}`, { width: size * 1.1, height: size, depth: size }, this.scene);
-        box.material = this.cargoMats[o.tier] ?? this.cargoMats[0];
-        box.parent = this.cargoNode;
-        box.position.set((i % 2 ? 0.05 : -0.05), y + size / 2, 0);
-        box.rotation.y = (i % 3) * 0.2 - 0.2;
-        box.isPickable = false;
-        y += size;
-      });
+      this.buildStack(this.cargoNode, onBike, `cargo-${s.id}`);
+      this.buildStack(this.handNode, inHand, `hand-${s.id}`);
     }
-    const target = riding ? this.scooter.tilt : this.character.root;
-    if (this.cargoNode.parent !== target) {
-      this.cargoNode.parent = target;
-      if (riding) this.cargoNode.position.set(0, 1.52, -0.72);
-      else this.cargoNode.position.set(0, 0.62, 0.42);
+    if (this.cargoNode.parent !== this.scooter.tilt) {
+      this.cargoNode.parent = this.scooter.tilt;
+      this.cargoNode.position.set(0, 1.52, -0.72);
     }
+    if (this.handNode.parent !== this.character.root) {
+      this.handNode.parent = this.character.root;
+      this.handNode.position.set(0, 0.62, 0.42);
+    }
+    this.handNode.setEnabled(!riding);
     const over = cargoWeight(s.cargo) - CONFIG.cargo.bikeLegalLoad;
     this.cargoNode.rotation.z = riding && over > 0 ? Math.sin(time * 7) * 0.05 * over : 0;
     this.cargoNode.rotation.x = riding && over > 0 ? Math.sin(time * 5.3) * 0.03 * over : 0;
@@ -268,7 +284,7 @@ export class CourierView {
       ch.root.rotation.y = s.heading;
       const speed = s.mode === 'walk' ? s.walkSpeed : 2;
       this.walkPhase += speed * dt * 2.2;
-      ch.poseWalk(this.walkPhase, clamp(speed / CONFIG.walk.speed, 0, 1.2), s.cargo.length > 0);
+      ch.poseWalk(this.walkPhase, clamp(speed / CONFIG.walk.speed, 0, 1.2), s.hand.length > 0);
       this.shadowChar.isVisible = true;
       this.shadowChar.position.set(s.x, s.y + 0.03, s.z);
     }

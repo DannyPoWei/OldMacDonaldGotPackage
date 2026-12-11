@@ -17,7 +17,7 @@ export interface CourierStats {
 }
 
 export interface InteractState {
-  kind: 'pickup' | 'deliver' | null;
+  kind: 'pickup' | 'deliver' | 'takeFromBike' | null;
   orderId: number;
   progress: number;
 }
@@ -63,8 +63,12 @@ export interface CourierState {
   violations: ViolationTracker;
   /** 訂單板上的個人訂單（還沒取貨） */
   board: Order[];
-  /** 身上（車上）的貨 */
+  /** 這位送貨員負責的所有貨（在機車外送箱或手上） */
   cargo: Order[];
+  /** 拿在手上的貨（訂單 id）；其餘都在機車上 */
+  hand: number[];
+  /** 按了門鈴、正在等收件人 */
+  waiting: { orderId: number; remaining: number; total: number; who: string } | null;
   score: number;
   stats: CourierStats;
   interact: InteractState;
@@ -86,6 +90,8 @@ export function createCourier(id: string, name: string, color: string, x: number
     violations: createTracker(),
     board: [],
     cargo: [],
+    hand: [],
+    waiting: null,
     score: 0,
     stats: { delivered: 0, onTime: 0, urgentDelivered: 0, overloadedDeliveries: 0, maxLoad: 0, bestDelivery: 0, distance: 0 },
     interact: { kind: null, orderId: 0, progress: 0 },
@@ -109,12 +115,7 @@ export function stepCourier(c: CourierState, input: PlayerInput, map: MapData, d
   if (input.toggleBikeCount !== c.lastToggleCount) {
     c.lastToggleCount = input.toggleBikeCount;
     if (c.mode === 'ride') {
-      const w = cargoWeight(c.cargo);
-      if (!c.pendingDismount && w > CONFIG.cargo.walkMaxLoad) {
-        setNotice(c, `太重了！身上 ${w} 單位，步行最多只拿得動 ${CONFIG.cargo.walkMaxLoad}`);
-      } else {
-        c.pendingDismount = !c.pendingDismount;
-      }
+      c.pendingDismount = !c.pendingDismount;
     } else if (c.mode === 'walk') {
       const d = Math.hypot(c.bike.x - c.x, c.bike.z - c.z);
       if (d <= bc.mountRange) {
@@ -158,6 +159,7 @@ export function stepCourier(c: CourierState, input: PlayerInput, map: MapData, d
       c.heading += angleDiff(c.heading, c.bike.heading) * Math.min(1, dt * 8);
       if (c.modeProgress >= 1) {
         c.mode = 'ride';
+        c.hand = []; // 手上的貨放回外送箱
         c.x = c.bike.x; c.z = c.bike.z; c.heading = c.bike.heading;
       }
       break;
@@ -173,6 +175,9 @@ export function stepCourier(c: CourierState, input: PlayerInput, map: MapData, d
   c.stats.distance += Math.hypot(c.x - px, c.z - pz);
   stepViolations(c, map, dt);
 }
+
+export const handOrders = (c: CourierState) => c.cargo.filter((o) => c.hand.includes(o.id));
+export const bikeOrders = (c: CourierState) => c.cargo.filter((o) => !c.hand.includes(o.id));
 
 export function setNotice(c: CourierState, text: string, sec = 2.5) {
   c.notice = text;
@@ -261,7 +266,7 @@ function stepWalk(c: CourierState, input: PlayerInput, map: MapData, dt: number)
   let dx = fx * my + rx * mx;
   let dz = fz * my + rz * mx;
   if (len > 1) { dx /= len; dz /= len; }
-  const load = Math.max(0.3, 1 - CONFIG.cargo.walkSlowPerUnit * cargoWeight(c.cargo));
+  const load = Math.max(0.3, 1 - CONFIG.cargo.walkSlowPerUnit * cargoWeight(handOrders(c)));
   const target = wc.speed * load * (input.boost ? wc.sprintMultiplier : 1);
 
   const tvx = dx * target, tvz = dz * target;

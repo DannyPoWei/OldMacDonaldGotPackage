@@ -1,34 +1,34 @@
-import { Color3, Mesh, MeshBuilder, Scene, StandardMaterial, TransformNode } from './babylon';
+import { Color3, DynamicTexture, Mesh, MeshBuilder, Scene, StandardMaterial, TransformNode } from './babylon';
 import { CONFIG } from '../config/config';
 import type { MapData } from '../map/MapData';
 import type { CourierState } from '../sim/Courier';
 import type { Order } from '../sim/Orders';
 import { MeshBatcher, hex } from './MeshBatcher';
 
-/** 訂單板 3 個欄位的顏色（畫面、小地圖、訂單板共用） */
-export const SLOT_COLORS = ['#3fa9f5', '#36c46b', '#b07cff'];
-export const DROPOFF_COLOR = '#ff8a1c';
-export const URGENT_COLOR = '#ff3b30';
-
 export interface MarkerSpec {
   key: string;
   pointId: number;
   color: string;
   kind: 'pickup' | 'dropoff';
+  /** 光柱上方的文字 */
+  label: string;
 }
 
-/** 依照本機玩家的訂單，算出要在地圖上標示哪些點 */
-export function markersFor(me: CourierState, urgent: Order | null): MarkerSpec[] {
+/** 依照本機玩家的訂單，算出要在地圖上標示哪些點。每件貨的取貨點與送貨點同一個顏色。 */
+export function markersFor(me: CourierState, urgent: Order | null, map: MapData): MarkerSpec[] {
   const out: MarkerSpec[] = [];
-  me.board.forEach((o, i) => out.push({ key: `p${o.id}`, pointId: o.pickupId, color: SLOT_COLORS[i % SLOT_COLORS.length], kind: 'pickup' }));
-  for (const o of me.cargo) out.push({ key: `d${o.id}`, pointId: o.dropoffId, color: o.urgent ? URGENT_COLOR : DROPOFF_COLOR, kind: 'dropoff' });
-  if (urgent) out.push({ key: `u${urgent.id}`, pointId: urgent.pickupId, color: URGENT_COLOR, kind: 'pickup' });
+  for (const o of me.board) out.push({ key: `p${o.id}`, pointId: o.pickupId, color: o.color, kind: 'pickup', label: `取｜${o.item}` });
+  for (const o of me.cargo) {
+    out.push({ key: `d${o.id}`, pointId: o.dropoffId, color: o.color, kind: 'dropoff', label: `送｜${o.item} → ${map.points[o.dropoffId].name}` });
+  }
+  if (urgent) out.push({ key: `u${urgent.id}`, pointId: urgent.pickupId, color: urgent.color, kind: 'pickup', label: `🚨急件｜${urgent.item}` });
   return out;
 }
 
 interface Marker {
   root: TransformNode;
   icon: Mesh;
+  label: Mesh;
   used: boolean;
 }
 
@@ -93,10 +93,52 @@ export class MarkerView {
     icon.parent = root;
     icon.position.y = 4;
     icon.isPickable = false;
-    return { root, icon, used: true };
+    const label = this.makeLabel(spec);
+    label.parent = root;
+    return { root, icon, label, used: true };
   }
 
-  update(specs: MarkerSpec[], time: number) {
+  /** 永遠面向鏡頭的文字牌 */
+  private makeLabel(spec: MarkerSpec): Mesh {
+    const font = 'bold 56px "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", sans-serif';
+    const probe = document.createElement('canvas').getContext('2d')!;
+    probe.font = font;
+    const w = Math.ceil(probe.measureText(spec.label).width) + 48;
+    const h = 84;
+    const tex = new DynamicTexture(`labelTex-${spec.key}`, { width: w, height: h }, this.scene, true);
+    tex.hasAlpha = true;
+    const ctx = tex.getContext() as CanvasRenderingContext2D;
+    ctx.fillStyle = spec.color;
+    ctx.beginPath();
+    ctx.roundRect(2, 2, w - 4, h - 4, 30);
+    ctx.fill();
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
+    ctx.font = font;
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+    ctx.lineWidth = 6;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.strokeText(spec.label, w / 2, h / 2 + 2);
+    ctx.fillText(spec.label, w / 2, h / 2 + 2);
+    tex.update();
+    const m = new StandardMaterial(`labelMat-${spec.key}`, this.scene);
+    m.diffuseTexture = tex;
+    m.useAlphaFromDiffuseTexture = true;
+    m.emissiveColor = Color3.White();
+    m.disableLighting = true;
+    m.backFaceCulling = false;
+    const plane = MeshBuilder.CreatePlane(`label-${spec.key}`, { width: (w / h) * 1.4, height: 1.4 }, this.scene);
+    plane.material = m;
+    plane.billboardMode = Mesh.BILLBOARDMODE_ALL;
+    plane.isPickable = false;
+    plane.renderingGroupId = 1;
+    return plane;
+  }
+
+  update(specs: MarkerSpec[], time: number, camX: number, camZ: number) {
     for (const mk of this.markers.values()) mk.used = false;
     // 同一點有多個標示時往旁邊錯開
     const perPoint = new Map<number, number>();
@@ -108,9 +150,18 @@ export class MarkerView {
       perPoint.set(s.pointId, n + 1);
       mk.icon.position.y = 4 + n * 1.5 + Math.sin(time * 3 + s.pointId) * 0.25;
       mk.icon.rotation.y = time * 2;
+      // 文字牌在畫面上大小固定：遠的放大、近的縮小
+      const p = this.map.points[s.pointId];
+      const dist = Math.hypot(p.x - camX, p.z - camZ);
+      const sc = Math.min(4, Math.max(0.35, dist * 0.03));
+      mk.label.scaling.setAll(sc);
+      mk.label.position.y = 5 + sc * 0.8 + n * 1.6 * sc;
     }
     for (const [k, mk] of this.markers) {
       if (!mk.used) {
+        const lm = mk.label.material as StandardMaterial;
+        lm.diffuseTexture?.dispose();
+        lm.dispose();
         mk.root.dispose(false, false);
         this.markers.delete(k);
       }

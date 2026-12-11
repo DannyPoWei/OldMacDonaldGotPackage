@@ -68,6 +68,7 @@ export class GameAudio {
     });
   }
 
+  doorbell() { this.notes([1319, 1047], 0.35, 'sine', 0.3); }
   pickup() { this.notes([660, 990], 0.08); }
   deliver() { this.notes([784, 988, 1319, 1568], 0.07, 'square', 0.15); }
   urgent() { this.notes([880, 660, 880, 660], 0.14, 'sawtooth', 0.12); }

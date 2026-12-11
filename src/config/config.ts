@@ -43,6 +43,7 @@ export interface GameConfig {
   };
   delivery: {
     pointsPerZone: number[]; interactRange: number; interactHoldSec: number; boardSize: number;
+    recipientWaitSec: [number, number]; guardChance: number; handGrabRadius: number; orderColors: string[]; urgentColor: string;
     minTripDistance: number; assumedLegalSpeed: number; suggestedOverheadSec: number; onTimeBonusMax: number;
     urgentStartSec: number; urgentIntervalSec: number; urgentMultiplier: number; urgentTimeFactor: number;
     rushHourSec: number; rushHourMultiplier: number; heavyZoneWeights: number[]; normalZoneWeights: number[];
