@@ -3,6 +3,7 @@ import { Surface, type MapData } from '../map/MapData';
 import type { CourierState } from '../sim/Courier';
 import { lightStateAt } from '../sim/TrafficLights';
 import { VIOLATIONS, type ViolationType } from '../sim/Violations';
+import type { Order } from '../sim/Orders';
 
 const SURFACE_NAMES: Record<Surface, string> = {
   [Surface.Grass]: '草地',
@@ -35,7 +36,7 @@ export class Hud {
 
   constructor(private map: MapData) {}
 
-  update(c: CourierState, time: number, fps: number) {
+  update(c: CourierState, time: number, fps: number, action: { kind: 'pickup' | 'deliver'; order: Order } | null, playing: boolean) {
     const riding = c.mode === 'ride';
     const modeText = { ride: '🛵 騎車中', walk: '🚶 步行中', mounting: '上車中…', dismounting: '下車中…' }[c.mode];
     this.el.mode.textContent = modeText;
@@ -82,12 +83,23 @@ export class Hud {
     } else if (c.pendingDismount) {
       hint = '減速中，準備下車…（再按 F 取消）';
     }
+    if (playing && action) {
+      const o = action.order;
+      const p = this.map.points[action.kind === 'pickup' ? o.pickupId : o.dropoffId];
+      hint = action.kind === 'pickup'
+        ? `按住 <b>E</b> 取貨：${o.urgent ? '🚨急件 ' : ''}${o.item}（${o.weight} 單位）＠${p.name}`
+        : `按住 <b>E</b> 送達：${o.item} → ${p.name}`;
+    }
+    if (c.noticeTimer > 0) hint = `⚠ ${c.notice}`;
     this.el.hint.innerHTML = hint;
     this.el.hint.style.display = hint ? 'block' : 'none';
+    this.el.hint.classList.toggle('notice', c.noticeTimer > 0);
 
     const busy = c.mode === 'mounting' || c.mode === 'dismounting';
-    this.el.progress.style.display = busy ? 'block' : 'none';
+    const interacting = c.interact.kind !== null && c.interact.progress > 0;
+    this.el.progress.style.display = busy || interacting ? 'block' : 'none';
     if (busy) this.el.progressFill.style.width = `${Math.round(Math.min(1, c.modeProgress) * 100)}%`;
+    else if (interacting) this.el.progressFill.style.width = `${Math.round(Math.min(1, c.interact.progress) * 100)}%`;
 
     this.el.fps.textContent = `${Math.round(fps)} FPS`;
   }

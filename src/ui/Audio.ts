@@ -50,6 +50,30 @@ export class GameAudio {
     this.hornGain.gain.setTargetAtTime(horn ? 0.08 : 0, t, 0.02);
   }
 
+  /** 依序播放幾個音（簡單的提示音效） */
+  notes(freqs: number[], dur = 0.12, type: OscillatorType = 'triangle', vol = 0.25) {
+    if (!this.ctx || !this.master || this.muted) return;
+    const ctx = this.ctx;
+    freqs.forEach((f, i) => {
+      const t0 = ctx.currentTime + i * dur;
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = type;
+      o.frequency.value = f;
+      g.gain.setValueAtTime(vol, t0);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + dur * 1.6);
+      o.connect(g).connect(this.master!);
+      o.start(t0);
+      o.stop(t0 + dur * 1.7);
+    });
+  }
+
+  pickup() { this.notes([660, 990], 0.08); }
+  deliver() { this.notes([784, 988, 1319, 1568], 0.07, 'square', 0.15); }
+  urgent() { this.notes([880, 660, 880, 660], 0.14, 'sawtooth', 0.12); }
+  beep(high = false) { this.notes([high ? 1046 : 523], 0.18, 'square', 0.15); }
+  fail() { this.notes([392, 330, 262], 0.14, 'triangle', 0.25); }
+
   bump() {
     if (!this.ctx || !this.master || this.muted) return;
     const ctx = this.ctx;

@@ -2,7 +2,7 @@ import { Color3, DynamicTexture, Mesh, MeshBuilder, Scene, StandardMaterial } fr
 import { CONFIG, type ZoneKind } from '../config/config';
 import { Rng } from '../core/rng';
 import { inset, rectCx, rectCz, rectH, rectW, type Rect } from '../core/math';
-import type { Building, MapData, Road } from '../map/MapData';
+import { Surface, type Building, type MapData, type Road } from '../map/MapData';
 import { MeshBatcher, hex } from './MeshBatcher';
 
 /** 把 MapData 變成 3D 場景（低多邊形、鮮豔配色的台式小鎮）。 */
@@ -129,7 +129,30 @@ export class MapRenderer {
     return out;
   }
 
-  private buildMarkings(b: MeshBatcher) {
+  private buildMarkings(batch: MeshBatcher) {
+    // 道路標線只畫在車道上：中心點落在人行道、街廓上的標線一律不畫
+    const map = this.map;
+    const onRoad = (x: number, z: number) => {
+      const s = map.surfaceAt(x, z);
+      return s === Surface.Road || s === Surface.Crosswalk;
+    };
+    const b = {
+      boxRect(x0: number, z0: number, x1: number, z1: number, y0: number, h: number, color: Color3) {
+        // 長條標線：沿長邊切成小段，逐段檢查
+        const len = Math.max(x1 - x0, z1 - z0);
+        const n = Math.max(1, Math.ceil(len / 1.5));
+        const alongX = x1 - x0 >= z1 - z0;
+        for (let i = 0; i < n; i++) {
+          const a0 = i / n, a1 = (i + 1) / n;
+          const sx0 = alongX ? x0 + (x1 - x0) * a0 : x0, sx1 = alongX ? x0 + (x1 - x0) * a1 : x1;
+          const sz0 = alongX ? z0 : z0 + (z1 - z0) * a0, sz1 = alongX ? z1 : z0 + (z1 - z0) * a1;
+          if (onRoad((sx0 + sx1) / 2, (sz0 + sz1) / 2)) batch.boxRect(sx0, sz0, sx1, sz1, y0, h, color);
+        }
+      },
+      box(x: number, y: number, z: number, sx: number, sy: number, sz: number, color: Color3, rotY = 0) {
+        if (onRoad(x, z)) batch.box(x, y, z, sx, sy, sz, color, rotY);
+      },
+    } as unknown as MeshBatcher;
     const y = 0.005;
     const th = 0.02;
     const line = (r: Road, a0: number, a1: number, off: number, w: number, color: Color3) => {
@@ -316,8 +339,6 @@ export class MapRenderer {
       b.boxRect(cx - 3.2, r.z0 - 0.1, cx + 3.2, r.z0, y0, 5, hex('#7d8a96'));
       for (let k = 0; k < 6; k++) b.boxRect(cx - 3.2, r.z0 - 0.15, cx + 3.2, r.z0 - 0.1, y0 + 0.5 + k * 0.8, 0.12, hex('#64707b'));
     }
-    // 裝卸區黃線
-    b.boxRect(r.x0, r.z0 - 16, r.x1, r.z0 - 15.6, y0, 0.02, C.yellow);
   }
 
   private police(b: MeshBatcher, bd: Building, y0: number) {
@@ -401,14 +422,14 @@ export class MapRenderer {
     const g = CONFIG.map.groundHalfSize;
     for (let i = 0; i < 40; i++) {
       const ang = (i / 40) * Math.PI * 2 + rng.range(-0.05, 0.05);
-      const d = g + rng.range(-30, 40);
+      const d = g + rng.range(40, 110);
       const s = rng.range(60, 130);
       b.sphere(Math.sin(ang) * d, 0, Math.cos(ang) * d, s, rng.range(40, 90), s, hex(rng.pick(['#6fb46a', '#5ea35c', '#7fbf74', '#8ccf80'])));
     }
     const field = hex('#a8d977');
     for (let i = 0; i < 12; i++) {
       const ang = rng.range(0, Math.PI * 2);
-      const d = rng.range(330, 380);
+      const d = rng.range(340, 400);
       const cx = Math.sin(ang) * d, cz = Math.cos(ang) * d;
       b.boxRect(cx - 20, cz - 15, cx + 20, cz + 15, 0, 0.05, field);
     }

@@ -36,6 +36,18 @@ export interface GameConfig {
     wrongWaySec: number; sidewalkSec: number; speedingSec: number; speedingOverRatio: number;
     illegalParkingSec: number; redLineParkingSec: number; redLineDistance: number;
   };
+  cargo: {
+    tiers: { weight: number; base: number; name: string; examples: string[] }[];
+    bikeLegalLoad: number; bikeMaxLoad: number; bikeSlowPerUnit: number; overloadTurnPenaltyPerUnit: number;
+    walkMaxLoad: number; walkSlowPerUnit: number;
+  };
+  delivery: {
+    pointsPerZone: number[]; interactRange: number; interactHoldSec: number; boardSize: number;
+    minTripDistance: number; assumedLegalSpeed: number; suggestedOverheadSec: number; onTimeBonusMax: number;
+    urgentStartSec: number; urgentIntervalSec: number; urgentMultiplier: number; urgentTimeFactor: number;
+    rushHourSec: number; rushHourMultiplier: number; heavyZoneWeights: number[]; normalZoneWeights: number[];
+  };
+  round: { introSec: number; countdownSec: number; playSec: number };
   walk: { speed: number; sprintMultiplier: number; radius: number; acceleration: number };
   camera: {
     rideDistance: number; rideHeight: number; walkDistance: number; walkHeight: number;

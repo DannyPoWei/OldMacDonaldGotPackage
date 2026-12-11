@@ -11,14 +11,16 @@ export interface PlayerInput {
   horn: boolean;
   /** 上下機車：每按一次 +1 */
   toggleBikeCount: number;
-  /** 互動鍵（取貨、送貨、開單）：每按一次 +1，第 2 階段才用到 */
+  /** 互動鍵（取貨、送貨、開單）：每按一次 +1 */
   interactCount: number;
+  /** 互動鍵是否按住（取貨、送貨要按住 1 秒） */
+  interactHeld: boolean;
   /** 攝影機朝向（步行時「往前」就是往攝影機看的方向） */
   cameraYaw: number;
 }
 
 export const emptyInput = (): PlayerInput => ({
-  moveX: 0, moveY: 0, boost: false, horn: false, toggleBikeCount: 0, interactCount: 0, cameraYaw: 0,
+  moveX: 0, moveY: 0, boost: false, horn: false, toggleBikeCount: 0, interactCount: 0, interactHeld: false, cameraYaw: 0,
 });
 
 export type PlayerRole = 'courier' | 'police';

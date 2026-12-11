@@ -4,6 +4,7 @@ import {
 import { CONFIG } from '../config/config';
 import { clamp } from '../core/math';
 import type { CourierState } from '../sim/Courier';
+import { cargoWeight } from '../sim/Orders';
 import { hex } from './MeshBatcher';
 
 function mat(scene: Scene, name: string, c: Color3, emissive = 0): StandardMaterial {
@@ -73,12 +74,12 @@ class Character {
     this.armR = mkLimb('armR', 0.28, 0.98, 0.42, 0.13, shirt);
   }
 
-  poseWalk(phase: number, amount: number) {
+  poseWalk(phase: number, amount: number, carrying: boolean) {
     const s = Math.sin(phase) * 0.7 * amount;
     this.legL.rotation.x = s;
     this.legR.rotation.x = -s;
-    this.armL.rotation.x = -s * 0.8;
-    this.armR.rotation.x = s * 0.8;
+    this.armL.rotation.x = carrying ? -1.3 : -s * 0.8;
+    this.armR.rotation.x = carrying ? -1.3 : s * 0.8;
     this.armL.rotation.z = 0;
     this.armR.rotation.z = 0;
     this.body.position.y = Math.abs(Math.cos(phase)) * 0.06 * amount;
@@ -173,6 +174,10 @@ export class CourierView {
   private shadowChar: Mesh;
   private shadowBike: Mesh;
   private walkPhase = 0;
+  private cargoNode: TransformNode;
+  private cargoKey = '';
+  private cargoMats: StandardMaterial[];
+  private scene: Scene;
   private lastBikeX = 0;
   private lastBikeZ = 0;
 
@@ -197,9 +202,42 @@ export class CourierView {
     this.shadowBike = disc(`shadowBike-${state.id}`, 0.9, 2.2);
     this.lastBikeX = state.bike.x;
     this.lastBikeZ = state.bike.z;
+    this.scene = scene;
+    this.cargoNode = new TransformNode(`cargo-${state.id}`, scene);
+    this.cargoMats = ['#ffd166', '#c8955a', '#5aa9e6', '#f1f1f1'].map((c, i) => mat(scene, `cargoMat-${state.id}-${i}`, hex(c)));
   }
 
-  sync(s: CourierState, groundAt: (x: number, z: number) => number, dt: number) {
+  /** 車上（或手上）的貨物堆：越重的箱子越大，超載時會搖晃 */
+  private syncCargo(s: CourierState, riding: boolean, time: number) {
+    const key = s.cargo.map((o) => o.id).join(',');
+    if (key !== this.cargoKey) {
+      this.cargoKey = key;
+      for (const ch of this.cargoNode.getChildMeshes()) ch.dispose();
+      let y = 0;
+      const sorted = [...s.cargo].sort((a, b) => b.weight - a.weight);
+      sorted.forEach((o, i) => {
+        const size = 0.3 + o.weight * 0.13;
+        const box = MeshBuilder.CreateBox(`cargoBox-${s.id}-${o.id}`, { width: size * 1.1, height: size, depth: size }, this.scene);
+        box.material = this.cargoMats[o.tier] ?? this.cargoMats[0];
+        box.parent = this.cargoNode;
+        box.position.set((i % 2 ? 0.05 : -0.05), y + size / 2, 0);
+        box.rotation.y = (i % 3) * 0.2 - 0.2;
+        box.isPickable = false;
+        y += size;
+      });
+    }
+    const target = riding ? this.scooter.tilt : this.character.root;
+    if (this.cargoNode.parent !== target) {
+      this.cargoNode.parent = target;
+      if (riding) this.cargoNode.position.set(0, 1.52, -0.72);
+      else this.cargoNode.position.set(0, 0.62, 0.42);
+    }
+    const over = cargoWeight(s.cargo) - CONFIG.cargo.bikeLegalLoad;
+    this.cargoNode.rotation.z = riding && over > 0 ? Math.sin(time * 7) * 0.05 * over : 0;
+    this.cargoNode.rotation.x = riding && over > 0 ? Math.sin(time * 5.3) * 0.03 * over : 0;
+  }
+
+  sync(s: CourierState, groundAt: (x: number, z: number) => number, dt: number, time: number) {
     const b = s.bike;
     const bikeY = groundAt(b.x, b.z);
     this.scooter.root.position.set(b.x, bikeY, b.z);
@@ -230,9 +268,10 @@ export class CourierView {
       ch.root.rotation.y = s.heading;
       const speed = s.mode === 'walk' ? s.walkSpeed : 2;
       this.walkPhase += speed * dt * 2.2;
-      ch.poseWalk(this.walkPhase, clamp(speed / CONFIG.walk.speed, 0, 1.2));
+      ch.poseWalk(this.walkPhase, clamp(speed / CONFIG.walk.speed, 0, 1.2), s.cargo.length > 0);
       this.shadowChar.isVisible = true;
       this.shadowChar.position.set(s.x, s.y + 0.03, s.z);
     }
+    this.syncCargo(s, riding, time);
   }
 }

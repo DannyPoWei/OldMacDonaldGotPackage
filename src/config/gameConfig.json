@@ -9,7 +9,7 @@
   "map": {
     "seed": 20261211,
     "halfSize": 300,
-    "groundHalfSize": 420,
+    "groundHalfSize": 560,
     "mainRoadLines": [-285, -95, 95, 285],
     "mainRoadWidth": 12,
     "minorRoadWidth": 10,
@@ -62,6 +62,47 @@
     "illegalParkingSec": 3,
     "redLineParkingSec": 1,
     "redLineDistance": 1.5
+  },
+
+  "cargo": {
+    "_說明": "貨物等級：重量單位與送達基本分",
+    "tiers": [
+      { "weight": 1, "base": 80, "name": "小件", "examples": ["信件", "手搖飲", "雞排", "便當"] },
+      { "weight": 2, "base": 170, "name": "中件", "examples": ["紙箱", "電鍋", "一袋米", "鳳梨酥禮盒"] },
+      { "weight": 3, "base": 270, "name": "大件", "examples": ["電風扇", "一箱水", "神明桌燈", "嬰兒車"] },
+      { "weight": 4, "base": 380, "name": "重件", "examples": ["冰箱", "西瓜一籃", "瓦斯桶", "按摩椅"] }
+    ],
+    "bikeLegalLoad": 4,
+    "bikeMaxLoad": 8,
+    "bikeSlowPerUnit": 0.06,
+    "overloadTurnPenaltyPerUnit": 0.06,
+    "walkMaxLoad": 3,
+    "walkSlowPerUnit": 0.15
+  },
+
+  "delivery": {
+    "pointsPerZone": [4, 3],
+    "interactRange": 3,
+    "interactHoldSec": 1,
+    "boardSize": 3,
+    "minTripDistance": 110,
+    "assumedLegalSpeed": 10,
+    "suggestedOverheadSec": 12,
+    "onTimeBonusMax": 0.25,
+    "urgentStartSec": 120,
+    "urgentIntervalSec": 45,
+    "urgentMultiplier": 2,
+    "urgentTimeFactor": 0.8,
+    "rushHourSec": 60,
+    "rushHourMultiplier": 1.5,
+    "heavyZoneWeights": [0.1, 0.2, 0.35, 0.35],
+    "normalZoneWeights": [0.4, 0.35, 0.17, 0.08]
+  },
+
+  "round": {
+    "introSec": 5,
+    "countdownSec": 3,
+    "playSec": 360
   },
 
   "walk": {

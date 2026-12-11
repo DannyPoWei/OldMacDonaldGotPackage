@@ -65,6 +65,7 @@ export class InputManager {
     let moveY = (this.down('KeyW', 'ArrowUp') ? 1 : 0) - (this.down('KeyS', 'ArrowDown') ? 1 : 0);
     let boost = this.down('ShiftLeft', 'ShiftRight');
     let horn = this.down('KeyH');
+    let interactHeld = this.down('KeyE');
 
     // 手把：左類比移動、RT 衝刺、A 互動、LB 上下車、B 喇叭、右類比轉攝影機
     const pads = navigator.getGamepads?.() ?? [];
@@ -78,6 +79,7 @@ export class InputManager {
       if (pressed(1)) horn = true;
       if (pressed(4) && !this.padPrev[4]) this.toggleBikeCount++;
       if (pressed(0) && !this.padPrev[0]) this.interactCount++;
+      if (pressed(0)) interactHeld = true;
       if (pressed(9) && !this.padPrev[9]) this.onKey?.('Escape');
       this.mouseDX += dz(p.axes[2] ?? 0) * 12;
       this.mouseDY += dz(p.axes[3] ?? 0) * 8;
@@ -89,6 +91,7 @@ export class InputManager {
       moveX, moveY, boost, horn,
       toggleBikeCount: this.toggleBikeCount,
       interactCount: this.interactCount,
+      interactHeld,
       cameraYaw,
     };
   }

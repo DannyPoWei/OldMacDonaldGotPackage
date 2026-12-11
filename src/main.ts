@@ -1,15 +1,17 @@
 import { Color3, Color4, DirectionalLight, Engine, HemisphericLight, Scene, Vector3 } from './render/babylon';
 import './style.css';
 import { MapData } from './map/MapData';
-import { World } from './sim/World';
+import { World, type Phase } from './sim/World';
 import { LocalTransport, type NetTransport } from './net/NetTransport';
 import { InputManager } from './input/InputManager';
 import { MapRenderer } from './render/MapRenderer';
 import { TrafficLightView } from './render/TrafficLightView';
 import { CourierView } from './render/CourierView';
 import { CameraRig } from './render/CameraRig';
+import { MarkerView, markersFor } from './render/MarkerView';
 import { Hud } from './ui/Hud';
 import { Minimap } from './ui/Minimap';
+import { RoundUi } from './ui/RoundUi';
 import { GameAudio } from './ui/Audio';
 import { FixedStepper } from './core/GameLoop';
 
@@ -23,8 +25,8 @@ function boot() {
   scene.ambientColor = new Color3(0.3, 0.3, 0.3);
   scene.fogMode = Scene.FOGMODE_LINEAR;
   scene.fogColor = new Color3(0.72, 0.86, 0.96);
-  scene.fogStart = 220;
-  scene.fogEnd = 650;
+  scene.fogStart = 260;
+  scene.fogEnd = 900;
   scene.skipPointerMovePicking = true;
 
   const hemi = new HemisphericLight('sky', new Vector3(0.2, 1, 0.1), scene);
@@ -35,7 +37,7 @@ function boot() {
 
   // 世界（純模擬）
   const map = new MapData();
-  const world = new World(map);
+  const world = new World(map, Date.now() & 0xffff);
   world.addCourier(LOCAL_ID, '你', '#ff7a1a', 1);
   const net: NetTransport = new LocalTransport(world, LOCAL_ID);
 
@@ -43,27 +45,41 @@ function boot() {
   new MapRenderer(scene, map).build();
   const lights = new TrafficLightView(scene, map);
   lights.build();
+  const markers = new MarkerView(scene, map);
+  markers.buildStatic();
   const views = new Map<string, CourierView>();
   const rig = new CameraRig(scene, map);
   const input = new InputManager(canvas);
   const hud = new Hud(map);
+  const roundUi = new RoundUi(map);
   const minimap = new Minimap(map, document.getElementById('minimap') as HTMLCanvasElement, document.getElementById('bigmap') as HTMLCanvasElement);
   const audio = new GameAudio();
   const stepper = new FixedStepper();
+
+  for (const el of document.querySelectorAll('.app-version')) el.textContent = `v${__APP_VERSION__}`;
 
   const bigmapWrap = document.getElementById('bigmap-wrap')!;
   const help = document.getElementById('help')!;
   const start = document.getElementById('start')!;
   let started = false;
 
+  const restart = () => {
+    net.startRound();
+    rig.snapBehind = true;
+    canvas.focus();
+  };
+  roundUi.onRestart = restart;
+
   input.onKey = (code) => {
     if (code === 'KeyM') bigmapWrap.classList.toggle('show');
     if (code === 'KeyC') rig.topDown = !rig.topDown;
     if (code === 'KeyV') rig.snapBehind = true;
+    if (code === 'Tab') roundUi.ordersVisible = !roundUi.ordersVisible;
     if (code === 'Equal' || code === 'NumpadAdd') minimap.zoom(0.8);
     if (code === 'Minus' || code === 'NumpadSubtract') minimap.zoom(1.25);
     if (code === 'Escape' || code === 'F1') help.classList.toggle('show');
     if (code === 'KeyN') audio.muted = !audio.muted;
+    if (code === 'Enter' && started && net.latest().phase === 'results') restart();
   };
   help.addEventListener('click', () => help.classList.remove('show'));
   const mmWrap = document.getElementById('minimap-wrap')!;
@@ -76,16 +92,17 @@ function boot() {
     started = true;
     start.classList.add('hide');
     audio.start();
+    net.startRound();
     canvas.focus();
   };
   document.getElementById('start-btn')!.addEventListener('click', begin);
-  window.addEventListener('keydown', (e) => { if (e.code === 'Enter' || e.code === 'Space') begin(); });
+  window.addEventListener('keydown', (e) => { if (!started && (e.code === 'Enter' || e.code === 'Space')) begin(); });
 
   let lastBump = 0;
+  let lastCountdown = -1;
+  let phase: Phase = 'intro';
   engine.runRenderLoop(() => {
     const frameDt = engine.getDeltaTime() / 1000;
-    const snap0 = net.latest();
-    const me0 = snap0.couriers.find((c) => c.id === LOCAL_ID)!;
 
     if (started) {
       const steps = stepper.advance(frameDt);
@@ -96,12 +113,31 @@ function boot() {
     }
 
     const snap = net.latest();
+    const me = snap.couriers.find((c) => c.id === LOCAL_ID)!;
+
+    // 事件 → 提示與音效
+    const events = net.drainEvents();
+    roundUi.handleEvents(events, LOCAL_ID);
+    for (const e of events) {
+      if (e.type === 'pickup' && e.courierId === LOCAL_ID) audio.pickup();
+      if (e.type === 'delivered' && e.courierId === LOCAL_ID) audio.deliver();
+      if (e.type === 'urgentSpawn' || e.type === 'rushHour') audio.urgent();
+      if (e.type === 'urgentExpired' && e.courierId === LOCAL_ID) audio.fail();
+      if (e.type === 'phase') phase = e.phase;
+    }
+    if (phase === 'countdown') {
+      const n = Math.ceil(3 - snap.phaseTime);
+      if (n !== lastCountdown && n > 0) { lastCountdown = n; audio.beep(); }
+    } else if (phase === 'playing' && lastCountdown !== 0) {
+      lastCountdown = 0;
+      audio.beep(true);
+    } else if (phase === 'intro') lastCountdown = -1;
+
     for (const c of snap.couriers) {
       let v = views.get(c.id);
       if (!v) views.set(c.id, (v = new CourierView(scene, c)));
-      v.sync(c, (x, z) => map.groundHeightAt(x, z), Math.min(frameDt, 0.1));
+      v.sync(c, (x, z) => map.groundHeightAt(x, z), Math.min(frameDt, 0.1), snap.time);
     }
-    const me = snap.couriers.find((c) => c.id === LOCAL_ID) ?? me0;
     if (me.bumped > 0.35 && snap.time - lastBump > 0.5) {
       lastBump = snap.time;
       rig.shake = 1;
@@ -109,10 +145,14 @@ function boot() {
     }
     rig.update(me, Math.min(frameDt, 0.1), input.consumeMouse());
     lights.update(snap.time);
-    hud.update(me, snap.time, engine.getFps());
-    minimap.drawMini(me, snap.couriers, snap.time);
-    if (bigmapWrap.classList.contains('show')) minimap.drawBig(me, snap.couriers, snap.time);
-    audio.update(me.mode === 'ride', Math.abs(me.bike.speed) / 15, me.bike.boosting, me.horn);
+    const specs = snap.phase === 'playing' ? markersFor(me, snap.urgent) : [];
+    markers.update(specs, snap.time);
+    const action = snap.phase === 'playing' ? world.findInteraction(me) : null;
+    hud.update(me, snap.time, engine.getFps(), action, snap.phase === 'playing');
+    roundUi.update(snap, me);
+    minimap.drawMini(me, snap.couriers, snap.time, specs);
+    if (bigmapWrap.classList.contains('show')) minimap.drawBig(me, snap.couriers, snap.time, specs);
+    audio.update(me.mode === 'ride' && snap.phase === 'playing', Math.abs(me.bike.speed) / 15, me.bike.boosting, me.horn);
 
     scene.render();
   });

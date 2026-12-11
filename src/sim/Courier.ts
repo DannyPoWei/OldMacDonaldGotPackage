@@ -4,6 +4,23 @@ import type { MapData } from '../map/MapData';
 import { resolveCircle } from './collision';
 import type { PlayerInput } from './types';
 import { createTracker, stepViolations, type ViolationTracker } from './Violations';
+import { cargoWeight, type Order } from './Orders';
+
+export interface CourierStats {
+  delivered: number;
+  onTime: number;
+  urgentDelivered: number;
+  overloadedDeliveries: number;
+  maxLoad: number;
+  bestDelivery: number;
+  distance: number;
+}
+
+export interface InteractState {
+  kind: 'pickup' | 'deliver' | null;
+  orderId: number;
+  progress: number;
+}
 
 export type CourierMode = 'ride' | 'walk' | 'mounting' | 'dismounting';
 
@@ -44,6 +61,16 @@ export interface CourierState {
   /** 本幀是否撞到東西（給畫面震動、音效） */
   bumped: number;
   violations: ViolationTracker;
+  /** 訂單板上的個人訂單（還沒取貨） */
+  board: Order[];
+  /** 身上（車上）的貨 */
+  cargo: Order[];
+  score: number;
+  stats: CourierStats;
+  interact: InteractState;
+  /** 畫面提示（例如「太重了，背不動」）與剩餘顯示秒數 */
+  notice: string;
+  noticeTimer: number;
 }
 
 export function createCourier(id: string, name: string, color: string, x: number, z: number, heading: number): CourierState {
@@ -57,6 +84,13 @@ export function createCourier(id: string, name: string, color: string, x: number
     horn: false,
     bumped: 0,
     violations: createTracker(),
+    board: [],
+    cargo: [],
+    score: 0,
+    stats: { delivered: 0, onTime: 0, urgentDelivered: 0, overloadedDeliveries: 0, maxLoad: 0, bestDelivery: 0, distance: 0 },
+    interact: { kind: null, orderId: 0, progress: 0 },
+    notice: '',
+    noticeTimer: 0,
   };
 }
 
@@ -68,12 +102,19 @@ export function stepCourier(c: CourierState, input: PlayerInput, map: MapData, d
   const bc = CONFIG.bike;
   c.horn = input.horn;
   c.bumped = Math.max(0, c.bumped - dt);
+  c.noticeTimer = Math.max(0, c.noticeTimer - dt);
+  const px = c.x, pz = c.z;
 
   // 上下車按鍵（用計數器偵測新的按壓）
   if (input.toggleBikeCount !== c.lastToggleCount) {
     c.lastToggleCount = input.toggleBikeCount;
     if (c.mode === 'ride') {
-      c.pendingDismount = !c.pendingDismount;
+      const w = cargoWeight(c.cargo);
+      if (!c.pendingDismount && w > CONFIG.cargo.walkMaxLoad) {
+        setNotice(c, `太重了！身上 ${w} 單位，步行最多只拿得動 ${CONFIG.cargo.walkMaxLoad}`);
+      } else {
+        c.pendingDismount = !c.pendingDismount;
+      }
     } else if (c.mode === 'walk') {
       const d = Math.hypot(c.bike.x - c.x, c.bike.z - c.z);
       if (d <= bc.mountRange) {
@@ -129,7 +170,13 @@ export function stepCourier(c: CourierState, input: PlayerInput, map: MapData, d
   const targetY = map.groundHeightAt(c.x, c.z);
   c.y += (targetY - c.y) * Math.min(1, dt * 15);
 
+  c.stats.distance += Math.hypot(c.x - px, c.z - pz);
   stepViolations(c, map, dt);
+}
+
+export function setNotice(c: CourierState, text: string, sec = 2.5) {
+  c.notice = text;
+  c.noticeTimer = sec;
 }
 
 function brakeBike(c: CourierState, map: MapData, dt: number) {
@@ -151,7 +198,11 @@ function stepBike(c: CourierState, input: PlayerInput, map: MapData, dt: number)
   if (wantBoost) b.boostEnergy = Math.max(0, b.boostEnergy - dt / bc.boostSeconds);
   else b.boostEnergy = Math.min(1, b.boostEnergy + dt / bc.boostRechargeSeconds);
 
-  const top = bc.maxSpeed * (b.boosting ? bc.boostMultiplier : 1);
+  const cc = CONFIG.cargo;
+  const w = cargoWeight(c.cargo);
+  const loadFactor = Math.max(0.3, 1 - cc.bikeSlowPerUnit * w);
+  const overloadTurn = Math.max(0.5, 1 - cc.overloadTurnPenaltyPerUnit * Math.max(0, w - cc.bikeLegalLoad));
+  const top = bc.maxSpeed * loadFactor * (b.boosting ? bc.boostMultiplier : 1);
 
   if (c.pendingDismount) {
     b.speed = Math.abs(b.speed) <= bc.brakeDeceleration * dt ? 0 : b.speed - Math.sign(b.speed) * bc.brakeDeceleration * dt;
@@ -171,7 +222,7 @@ function stepBike(c: CourierState, input: PlayerInput, map: MapData, dt: number)
   const sp = Math.abs(b.speed);
   const lowFactor = clamp(sp / 3, 0, 1);
   const highFactor = 1 - bc.highSpeedTurnFactor * clamp(sp / bc.maxSpeed, 0, 1);
-  b.heading += steer * bc.turnRate * lowFactor * highFactor * Math.sign(b.speed || 1) * dt;
+  b.heading += steer * bc.turnRate * overloadTurn * lowFactor * highFactor * Math.sign(b.speed || 1) * dt;
   b.lean += (steer * clamp(sp / bc.maxSpeed, 0, 1) - b.lean) * Math.min(1, dt * 8);
 
   moveBike(c, map, dt);
@@ -210,7 +261,8 @@ function stepWalk(c: CourierState, input: PlayerInput, map: MapData, dt: number)
   let dx = fx * my + rx * mx;
   let dz = fz * my + rz * mx;
   if (len > 1) { dx /= len; dz /= len; }
-  const target = wc.speed * (input.boost ? wc.sprintMultiplier : 1);
+  const load = Math.max(0.3, 1 - CONFIG.cargo.walkSlowPerUnit * cargoWeight(c.cargo));
+  const target = wc.speed * load * (input.boost ? wc.sprintMultiplier : 1);
 
   const tvx = dx * target, tvz = dz * target;
   // 用 walkSpeed 與 heading 存速度

@@ -77,6 +77,17 @@ export interface ParkingRow {
   line: number;
 }
 
+/** 取貨／送貨點（固定在人行道上，靠近路邊，騎車停在路邊就搆得到） */
+export interface DeliveryPoint {
+  id: number;
+  name: string;
+  zone: ZoneKind;
+  x: number;
+  z: number;
+  /** 王老先生倉庫：主要出貨點 */
+  hub: boolean;
+}
+
 export interface Landmark { name: string; x: number; z: number; heading: number }
 
 /** 路面種類（用於之後的違規判定，例如騎上人行道）。 */
@@ -121,6 +132,7 @@ export class MapData {
   readonly parkingRows: ParkingRow[] = [];
   readonly speedZones: SpeedZone[] = [];
   readonly landmarks: Landmark[] = [];
+  readonly points: DeliveryPoint[] = [];
   /** 不能穿過的東西（建築、水、地圖邊界、樹幹） */
   readonly obstacles: Rect[] = [];
 
@@ -146,6 +158,7 @@ export class MapData {
     this.buildRoadNetwork(rng);
     this.buildZones(rng);
     this.buildRoadDetails();
+    this.buildDeliveryPoints(rng);
     this.buildBoundary();
     this.rasterize();
     this.indexObstacles();
@@ -503,6 +516,52 @@ export class MapData {
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // 取貨／送貨點
+  // ---------------------------------------------------------------------------
+  private buildDeliveryPoints(rng: Rng) {
+    const sw = CONFIG.map.sidewalkWidth;
+    const perZone = CONFIG.delivery.pointsPerZone;
+    const used = new Map<string, number>();
+    const hub = this.warehouseSpawn;
+    this.points.push({ id: 0, name: '王老先生倉庫', zone: 'center', x: hub.x, z: hub.z + 4, hub: true });
+
+    this.zones.forEach((zone, zi) => {
+      const want = perZone[zi % perZone.length];
+      const blocks = this.blocks.filter((b) => b.zone === zone.kind && b.special !== 'river' &&
+        b.rect.x0 >= zone.rect.x0 - 1 && b.rect.x1 <= zone.rect.x1 + 1 && b.rect.z0 >= zone.rect.z0 - 1 && b.rect.z1 <= zone.rect.z1 + 1);
+      const cands: { x: number; z: number }[] = [];
+      for (const b of blocks) {
+        const r = b.rect;
+        const d = sw / 2;
+        for (let k = 0; k < 2; k++) {
+          const t = rng.range(0.2, 0.8);
+          cands.push({ x: r.x0 + rectW(r) * t, z: r.z1 - d });
+          cands.push({ x: r.x0 + rectW(r) * t, z: r.z0 + d });
+          cands.push({ x: r.x0 + d, z: r.z0 + rectH(r) * t });
+          cands.push({ x: r.x1 - d, z: r.z0 + rectH(r) * t });
+        }
+      }
+      // 打亂順序後挑彼此距離夠遠、且不在路口旁的點
+      for (let i = cands.length - 1; i > 0; i--) {
+        const j = Math.floor(rng.next() * (i + 1));
+        [cands[i], cands[j]] = [cands[j], cands[i]];
+      }
+      const names = POINT_NAMES[zone.kind];
+      let picked = 0;
+      for (const c of cands) {
+        if (picked >= want) break;
+        if (this.points.some((p) => Math.hypot(p.x - c.x, p.z - c.z) < 35)) continue;
+        if (this.inIntersection(c.x, c.z, 14)) continue;
+        if (this.water.some((w) => c.x > w.x0 - 2 && c.x < w.x1 + 2 && c.z > w.z0 - 2 && c.z < w.z1 + 2)) continue;
+        const n = used.get(zone.kind) ?? 0;
+        used.set(zone.kind, n + 1);
+        this.points.push({ id: this.points.length, name: names[n % names.length], zone: zone.kind, x: c.x, z: c.z, hub: false });
+        picked++;
+      }
+    });
+  }
+
   private buildBoundary() {
     const h = CONFIG.map.mainRoadLines[CONFIG.map.mainRoadLines.length - 1] + CONFIG.map.mainRoadWidth / 2 + CONFIG.map.sidewalkWidth + 3;
     const t = 20;
@@ -687,6 +746,18 @@ export class MapData {
     return out;
   }
 }
+
+const POINT_NAMES: Record<ZoneKind, string[]> = {
+  industrial: ['鐵工廠', '塑膠工廠', '物流倉', '五金批發'],
+  river: ['河濱腳踏車站', '釣具店', '河堤豆花'],
+  residential: ['阿嬤家', '林太太家', '社區管理室', '公寓三樓'],
+  market: ['豬肉攤', '水果攤', '南北貨行'],
+  center: ['便利商店', '銀行', '補習班', '手搖飲店'],
+  school: ['學校警衛室', '文具店', '早餐店'],
+  nightmarket: ['雞排攤', '珍奶店', '射氣球攤', '臭豆腐'],
+  temple: ['金紙店', '廟口麵攤', '香鋪'],
+  park: ['警察局門口', '公園管理處', '籃球場', '土地公廟'],
+};
 
 const PERIMETER_STYLE: Partial<Record<ZoneKind, {
   width: [number, number]; depth: [number, number]; height: [number, number]; kinds: BuildingKind[];

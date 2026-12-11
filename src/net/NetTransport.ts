@@ -1,5 +1,5 @@
 import type { PlayerInput } from '../sim/types';
-import type { World, WorldSnapshot } from '../sim/World';
+import type { GameEvent, World, WorldSnapshot } from '../sim/World';
 
 /**
  * 連線層介面。遊戲邏輯只跟這個介面說話，不管底下是：
@@ -16,6 +16,10 @@ export interface NetTransport {
   tick(dt: number): void;
   /** 取得目前要畫在畫面上的世界狀態 */
   latest(): WorldSnapshot;
+  /** 取出這段時間發生的事件（送達、急件…） */
+  drainEvents(): GameEvent[];
+  /** 房主／單人：開始新的一局 */
+  startRound(): void;
 }
 
 /** 單人模式：輸入直接交給本機的世界模擬。 */
@@ -30,5 +34,11 @@ export class LocalTransport implements NetTransport {
   }
   latest(): WorldSnapshot {
     return this.world.snapshot();
+  }
+  drainEvents(): GameEvent[] {
+    return this.world.drainEvents();
+  }
+  startRound() {
+    this.world.startRound();
   }
 }

@@ -3,6 +3,7 @@ import { rectCx, rectCz } from '../core/math';
 import type { MapData } from '../map/MapData';
 import type { CourierState } from '../sim/Courier';
 import { lightStateAt } from '../sim/TrafficLights';
+import type { MarkerSpec } from '../render/MarkerView';
 
 const LIGHT_COLORS = { green: '#2ee06f', yellow: '#ffd000', red: '#ff3b30' };
 
@@ -119,7 +120,7 @@ export class Minimap {
     ctx.restore();
   }
 
-  drawMini(me: CourierState, all: CourierState[], time: number) {
+  drawMini(me: CourierState, all: CourierState[], time: number, markers: MarkerSpec[] = []) {
     const cv = this.mini;
     const ctx = cv.getContext('2d')!;
     const W = cv.width;
@@ -139,6 +140,29 @@ export class Minimap {
     this.drawLights(ctx, time, 1);
     for (const c of all) this.drawCourier(ctx, c, 9 / k, c === me);
     ctx.restore();
+    // 任務點：在範圍內畫圖釘，超出範圍就在邊緣畫箭頭
+    const R = W / 2 - 10;
+    for (const m of markers) {
+      const p = this.map.points[m.pointId];
+      const [mx, my] = this.toPx(p.x, p.z);
+      let sx = (mx - px) * k, sy = (my - py) * k;
+      const d = Math.hypot(sx, sy);
+      ctx.fillStyle = m.color;
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 2;
+      if (d <= R) {
+        this.pin(ctx, W / 2 + sx, W / 2 + sy, m.kind);
+      } else {
+        sx = (sx / d) * R; sy = (sy / d) * R;
+        ctx.save();
+        ctx.translate(W / 2 + sx, W / 2 + sy);
+        ctx.rotate(Math.atan2(sy, sx));
+        ctx.beginPath();
+        ctx.moveTo(8, 0); ctx.lineTo(-6, -6); ctx.lineTo(-6, 6); ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        ctx.restore();
+      }
+    }
     ctx.strokeStyle = 'rgba(255,255,255,0.9)';
     ctx.lineWidth = 3;
     ctx.beginPath();
@@ -152,7 +176,15 @@ export class Minimap {
     ctx.fillText(`${Math.round(this.viewMeters)} m`, W / 2, W - 10);
   }
 
-  drawBig(me: CourierState, all: CourierState[], time: number) {
+  private pin(ctx: CanvasRenderingContext2D, x: number, y: number, kind: 'pickup' | 'dropoff', size = 7) {
+    ctx.beginPath();
+    if (kind === 'pickup') ctx.rect(x - size, y - size, size * 2, size * 2);
+    else { ctx.moveTo(x, y + size * 1.3); ctx.lineTo(x - size, y - size * 0.6); ctx.lineTo(x + size, y - size * 0.6); ctx.closePath(); }
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  drawBig(me: CourierState, all: CourierState[], time: number, markers: MarkerSpec[] = []) {
     const cv = this.big;
     const ctx = cv.getContext('2d')!;
     const W = cv.width;
@@ -172,6 +204,21 @@ export class Minimap {
       ctx.strokeText(z.name, x, y);
       ctx.fillStyle = '#fff';
       ctx.fillText(z.name, x, y);
+    }
+    for (const p of this.map.points) {
+      const [x, y] = this.toPx(p.x, p.z);
+      ctx.fillStyle = p.hub ? '#e07a3f' : '#ffd166';
+      ctx.beginPath();
+      ctx.arc(x, y, 3 / k, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (const m of markers) {
+      const p = this.map.points[m.pointId];
+      const [x, y] = this.toPx(p.x, p.z);
+      ctx.fillStyle = m.color;
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 2 / k;
+      this.pin(ctx, x, y, m.kind, 7 / k);
     }
     for (const c of all) this.drawCourier(ctx, c, 9 / k, c === me);
     ctx.restore();
