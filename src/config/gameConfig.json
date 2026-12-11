@@ -50,6 +50,10 @@
     "radius": 0.7,
     "mountSeconds": 1,
     "mountRange": 2.8,
+    "footprintLength": 1.7,
+    "footprintWidth": 0.55,
+    "parkingTolerance": 0.05,
+    "boostUnlockEnergy": 0.3,
     "dismountMaxSpeed": 1.5
   },
 
@@ -84,7 +88,7 @@
     "pointsPerZone": [4, 3],
     "interactRange": 3,
     "interactHoldSec": 1,
-    "recipientWaitSec": [1.5, 8],
+    "recipientWaitSec": [4, 12],
     "guardChance": 0.4,
     "handGrabRadius": 35,
     "orderColors": ["#3fa9f5", "#36c46b", "#b07cff", "#ffd23f", "#ff6fb5", "#2ad4c8", "#9be15d", "#c98b5b"],

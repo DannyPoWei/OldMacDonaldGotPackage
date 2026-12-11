@@ -673,13 +673,24 @@ export class MapData {
     return { wrong: moving !== expected, road: r };
   }
 
-  /** 是否停在機車停車格內 */
-  inParkingSpot(x: number, z: number, tolerance = 0.25): boolean {
+  /**
+   * 機車有沒有「好好停在單一格子裡」：車身四個角都要在同一格的格線內（嚴格判定）。
+   * 回傳 'ok'、'none'（附近沒有格子）或 'outside'（壓線、斜停、跨兩格）。
+   */
+  parkingFit(x: number, z: number, heading: number): 'ok' | 'none' | 'outside' {
+    const bc = CONFIG.bike;
+    const hl = bc.footprintLength / 2, hw = bc.footprintWidth / 2, tol = bc.parkingTolerance;
+    const fx = Math.sin(heading), fz = Math.cos(heading);
+    const rx = fz, rz = -fx;
+    const corners = [[hl, hw], [hl, -hw], [-hl, hw], [-hl, -hw]].map(([a, b]) => [x + fx * a + rx * b, z + fz * a + rz * b]);
+    let near = false;
     for (const p of this.parking) {
       const r = p.rect;
-      if (x >= r.x0 - tolerance && x <= r.x1 + tolerance && z >= r.z0 - tolerance && z <= r.z1 + tolerance) return true;
+      if (x < r.x0 - 1 || x > r.x1 + 1 || z < r.z0 - 1 || z > r.z1 + 1) continue;
+      near = true;
+      if (corners.every(([cx, cz]) => cx >= r.x0 - tol && cx <= r.x1 + tol && cz >= r.z0 - tol && cz <= r.z1 + tol)) return 'ok';
     }
-    return false;
+    return near ? 'outside' : 'none';
   }
 
   /** 與最近紅線的距離 */

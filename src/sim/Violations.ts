@@ -36,9 +36,11 @@ export interface ViolationTracker {
   justCommitted: ViolationType[];
   /** 逆向時的說明（例如「跨越雙黃線」） */
   wrongWayDetail: string;
+  /** 機車停車的狀態（給畫面提示） */
+  parkingFit: 'ok' | 'none' | 'outside';
 }
 
-export const createTracker = (): ViolationTracker => ({ timers: {}, active: [], justCommitted: [], wrongWayDetail: '' });
+export const createTracker = (): ViolationTracker => ({ timers: {}, active: [], justCommitted: [], wrongWayDetail: '', parkingFit: 'none' });
 
 /** 偵測本步「正在發生」的違規條件 */
 function currentConditions(c: CourierState, map: MapData, t: ViolationTracker): Set<ViolationType> {
@@ -66,7 +68,10 @@ function currentConditions(c: CourierState, map: MapData, t: ViolationTracker): 
   // 機車停著沒人騎 = 停車。沒停在機車格內就是違停，停在紅線旁更快成立
   if (c.mode === 'walk' && Math.abs(b.speed) < 0.1) {
     if (map.distanceToRedLine(b.x, b.z) <= CONFIG.violations.redLineDistance) out.add('redLineParking');
-    else if (!map.inParkingSpot(b.x, b.z)) out.add('illegalParking');
+    else {
+      t.parkingFit = map.parkingFit(b.x, b.z, b.heading);
+      if (t.parkingFit !== 'ok') out.add('illegalParking');
+    }
   }
   return out;
 }

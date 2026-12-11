@@ -31,6 +31,7 @@ export interface GameConfig {
     coastDeceleration: number; turnRate: number; highSpeedTurnFactor: number;
     boostMultiplier: number; boostSeconds: number; boostRechargeSeconds: number;
     radius: number; mountSeconds: number; mountRange: number; dismountMaxSpeed: number;
+    footprintLength: number; footprintWidth: number; parkingTolerance: number; boostUnlockEnergy: number;
   };
   violations: {
     wrongWaySec: number; sidewalkSec: number; speedingSec: number; speedingOverRatio: number;

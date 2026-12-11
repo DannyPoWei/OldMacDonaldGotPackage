@@ -59,6 +59,7 @@ export class Hud {
 
     this.el.boost.style.width = `${Math.round(c.bike.boostEnergy * 100)}%`;
     this.el.boost.classList.toggle('active', c.bike.boosting);
+    this.el.boost.classList.toggle('locked', c.bike.boostLocked);
 
     // 違規預覽（第 3 階段才會真的被路人檢舉）
     const v = c.violations;
@@ -78,7 +79,7 @@ export class Hud {
       hint = d <= CONFIG.bike.mountRange ? '按 <b>F</b> 上車' : `你的機車在 ${Math.round(d)} 公尺外（小地圖上的 🛵）`;
       const t = c.violations.timers;
       if (t.redLineParking !== undefined) hint += '　｜　🚫 機車停在紅線旁';
-      else if (t.illegalParking !== undefined) hint += '　｜　🚫 機車沒停在停車格';
+      else if (t.illegalParking !== undefined) hint += c.violations.parkingFit === 'outside' ? '　｜　🚫 機車壓線或停歪了（要整台停進一格）' : '　｜　🚫 機車沒停在停車格';
       else hint += '　｜　✅ 機車停在停車格';
     } else if (c.pendingDismount) {
       hint = '減速中，準備下車…（再按 F 取消）';

@@ -32,6 +32,8 @@ export interface BikeState {
   /** 衝刺能量 0..1 */
   boostEnergy: number;
   boosting: boolean;
+  /** 衝刺能量用完，回充前不能衝刺 */
+  boostLocked: boolean;
   /** 轉向量 -1..1（給畫面做傾斜） */
   lean: number;
 }
@@ -82,7 +84,7 @@ export function createCourier(id: string, name: string, color: string, x: number
     id, name, color,
     mode: 'ride', modeProgress: 1,
     x, z, y: 0, heading, walkSpeed: 0,
-    bike: { x, z, heading, speed: 0, boostEnergy: 1, boosting: false, lean: 0 },
+    bike: { x, z, heading, speed: 0, boostEnergy: 1, boosting: false, boostLocked: false, lean: 0 },
     pendingDismount: false,
     lastToggleCount: 0,
     horn: false,
@@ -198,7 +200,10 @@ function stepBike(c: CourierState, input: PlayerInput, map: MapData, dt: number)
   const steer = clamp(input.moveX, -1, 1);
 
   // 衝刺能量
-  const wantBoost = input.boost && throttle > 0 && b.boostEnergy > 0.02 && !c.pendingDismount;
+  // 能量用完後要回充到一定程度才能再衝刺（避免衝刺一開一關造成閃爍）
+  if (b.boostEnergy <= 0) b.boostLocked = true;
+  else if (b.boostEnergy >= bc.boostUnlockEnergy) b.boostLocked = false;
+  const wantBoost = input.boost && throttle > 0 && !b.boostLocked && b.boostEnergy > 0 && !c.pendingDismount;
   b.boosting = wantBoost;
   if (wantBoost) b.boostEnergy = Math.max(0, b.boostEnergy - dt / bc.boostSeconds);
   else b.boostEnergy = Math.min(1, b.boostEnergy + dt / bc.boostRechargeSeconds);

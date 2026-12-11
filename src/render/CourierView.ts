@@ -140,13 +140,13 @@ class Scooter {
     this.headlight.parent = this.tilt;
     this.headlight.position.set(0, 1.0, 0.63);
 
-    this.boostFlame = MeshBuilder.CreateCylinder(`flame-${id}`, { diameterTop: 0, diameterBottom: 0.25, height: 0.7, tessellation: 6 }, scene);
+    this.boostFlame = MeshBuilder.CreateCylinder(`flame-${id}`, { diameterTop: 0, diameterBottom: 0.22, height: 0.45, tessellation: 8 }, scene);
     const fm = mat(scene, `flameMat-${id}`, hex('#ff8a1c'), 1);
     fm.disableLighting = true;
     this.boostFlame.material = fm;
     this.boostFlame.parent = this.tilt;
     this.boostFlame.rotation.x = -Math.PI / 2;
-    this.boostFlame.position.set(0.18, 0.4, -1.1);
+    this.boostFlame.position.set(0.18, 0.4, -0.98);
     this.boostFlame.isVisible = false;
 
     for (const z of [0.62, -0.62]) {
@@ -264,7 +264,6 @@ export class CourierView {
     this.lastBikeX = b.x;
     this.lastBikeZ = b.z;
     this.scooter.boostFlame.isVisible = b.boosting;
-    if (b.boosting) this.scooter.boostFlame.scaling.y = 1 + Math.sin(time * 30) * 0.15;
     this.shadowBike.position.set(b.x, bikeY + 0.03, b.z);
     this.shadowBike.rotation.y = b.heading;
 
