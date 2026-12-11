@@ -1,0 +1,451 @@
+import { Color3, DynamicTexture, Mesh, MeshBuilder, Scene, StandardMaterial } from './babylon';
+import { CONFIG, type ZoneKind } from '../config/config';
+import { Rng } from '../core/rng';
+import { inset, rectCx, rectCz, rectH, rectW, type Rect } from '../core/math';
+import type { Building, MapData, Road } from '../map/MapData';
+import { MeshBatcher, hex } from './MeshBatcher';
+
+/** 把 MapData 變成 3D 場景（低多邊形、鮮豔配色的台式小鎮）。 */
+
+const C = {
+  grass: hex('#7cc96b'),
+  grassDark: hex('#5fae57'),
+  asphalt: hex('#4a4d55'),
+  sidewalk: hex('#c9a191'),
+  curb: hex('#d8d2c8'),
+  plaza: hex('#d9cfbf'),
+  park: hex('#86d16f'),
+  water: hex('#4aa3df'),
+  white: hex('#f4f4f0'),
+  yellow: hex('#f2c230'),
+  red: hex('#e0473c'),
+  trunk: hex('#8a5a3b'),
+  window: hex('#4f6b85'),
+  roofDark: hex('#6d6a73'),
+  track: hex('#c8634a'),
+};
+
+const ZONE_PLAZA: Partial<Record<ZoneKind, string>> = {
+  industrial: '#b7b3aa',
+  nightmarket: '#d8c4a8',
+  temple: '#dcc7a0',
+  market: '#d6c9b2',
+};
+
+const PALETTES: Record<string, string[]> = {
+  house: ['#f3e3c3', '#f7c9b6', '#cde3f0', '#d5ecd0', '#efe0f5', '#f5edd8', '#e9d3b5'],
+  shop: ['#ffd07a', '#ffb5a0', '#a7d8f0', '#c3e8b0', '#f6f0e0', '#e8c6f0'],
+  tower: ['#a9c3d9', '#c2cfdc', '#b6d0c8', '#d7d3e8', '#9fb6cc'],
+  factory: ['#a7b3bf', '#b8b0a0', '#9cb0a8', '#c6c0b4'],
+  stall: ['#f25c54', '#f7b267', '#4ea8de', '#90be6d', '#f9c74f', '#e56b9f'],
+};
+
+const SIGN_COLORS = ['#e63946', '#f4a261', '#2a9d8f', '#ffd166', '#118ab2', '#ef476f', '#ffffff', '#06d6a0'];
+
+export class MapRenderer {
+  constructor(private scene: Scene, private map: MapData) {}
+
+  build() {
+    const b = new MeshBatcher();
+    this.buildGround(b);
+    this.buildBlocks(b);
+    this.buildMarkings(b);
+    this.buildBuildings(b);
+    this.buildTrees(b);
+    this.buildScenery(b);
+    b.build('city', this.scene);
+    this.buildLandmarkSigns();
+  }
+
+  private buildGround(b: MeshBatcher) {
+    const g = CONFIG.map.groundHalfSize;
+    b.boxRect(-g, -g, g, g, -0.6, 0.57, C.grass);
+    const lines = CONFIG.map.mainRoadLines;
+    const outer = lines[lines.length - 1] + CONFIG.map.mainRoadWidth / 2;
+    const sw = CONFIG.map.sidewalkWidth;
+    b.boxRect(-outer, -outer, outer, outer, -0.05, 0.05, C.asphalt);
+    const h = CONFIG.map.blockHeight;
+    // 外環道路外側的人行道
+    b.boxRect(-outer - sw, outer, outer + sw, outer + sw, 0, h, C.sidewalk);
+    b.boxRect(-outer - sw, -outer - sw, outer + sw, -outer, 0, h, C.sidewalk);
+    b.boxRect(-outer - sw, -outer, -outer, outer, 0, h, C.sidewalk);
+    b.boxRect(outer, -outer, outer + sw, outer, 0, h, C.sidewalk);
+  }
+
+  private buildBlocks(b: MeshBatcher) {
+    const h = CONFIG.map.blockHeight;
+    const sw = CONFIG.map.sidewalkWidth;
+    for (const blk of this.map.blocks) {
+      const r = blk.rect;
+      b.boxRect(r.x0, r.z0, r.x1, r.z1, 0, h, C.sidewalk);
+      // 路緣石
+      const t = 0.25;
+      b.boxRect(r.x0, r.z0, r.x1, r.z0 + t, 0, h + 0.01, C.curb);
+      b.boxRect(r.x0, r.z1 - t, r.x1, r.z1, 0, h + 0.01, C.curb);
+      b.boxRect(r.x0, r.z0, r.x0 + t, r.z1, 0, h + 0.01, C.curb);
+      b.boxRect(r.x1 - t, r.z0, r.x1, r.z1, 0, h + 0.01, C.curb);
+      const inner = inset(r, sw);
+      b.boxRect(inner.x0, inner.z0, inner.x1, inner.z1, h, 0.005, hex(ZONE_PLAZA[blk.zone] ?? '#d9cfbf'));
+    }
+    for (const p of this.map.parks) b.boxRect(p.x0, p.z0, p.x1, p.z1, h, 0.012, C.park);
+    // 學校操場跑道
+    for (const sz of this.map.speedZones) {
+      const field = this.map.parks.find((p) => p.x0 > sz.rect.x0 && p.x1 < sz.rect.x1 && p.z0 > sz.rect.z0 && p.z1 < sz.rect.z1);
+      if (!field) continue;
+      const tr = inset(field, 6);
+      const w = 2.5;
+      b.boxRect(tr.x0, tr.z0, tr.x1, tr.z0 + w, h, 0.02, C.track);
+      b.boxRect(tr.x0, tr.z1 - w, tr.x1, tr.z1, h, 0.02, C.track);
+      b.boxRect(tr.x0, tr.z0, tr.x0 + w, tr.z1, h, 0.02, C.track);
+      b.boxRect(tr.x1 - w, tr.z0, tr.x1, tr.z1, h, 0.02, C.track);
+    }
+    for (const w of this.map.water) {
+      b.boxRect(w.x0, w.z0, w.x1, w.z1, 0, h + 0.03, C.water);
+      // 水邊欄杆
+      const rail = hex('#e8e8e8');
+      b.boxRect(w.x0, w.z0 - 0.1, w.x1, w.z0 + 0.1, h, 1.0, rail);
+    }
+  }
+
+  private freeIntervals(r: Road): [number, number][] {
+    const cw = CONFIG.map.crosswalkWidth;
+    const cuts: [number, number][] = [];
+    for (const o of this.map.roads) {
+      if (o.axis === r.axis || o.from > r.center || o.to < r.center) continue;
+      const major = o.kind !== 'minor';
+      if (r.kind !== 'minor' && !major) continue;
+      if (r.kind === 'minor' && major) continue;
+      const pad = o.width / 2 + (major ? cw + 1 : 1);
+      cuts.push([o.center - pad, o.center + pad]);
+    }
+    cuts.sort((a, b) => a[0] - b[0]);
+    const out: [number, number][] = [];
+    let a = r.from + 0.5;
+    for (const [c0, c1] of cuts) {
+      if (c0 > a) out.push([a, Math.min(c0, r.to - 0.5)]);
+      a = Math.max(a, c1);
+    }
+    if (a < r.to - 0.5) out.push([a, r.to - 0.5]);
+    return out;
+  }
+
+  private buildMarkings(b: MeshBatcher) {
+    const y = 0.005;
+    const th = 0.02;
+    const line = (r: Road, a0: number, a1: number, off: number, w: number, color: Color3) => {
+      const c = r.center + off;
+      if (r.axis === 'x') b.boxRect(a0, c - w / 2, a1, c + w / 2, y, th, color);
+      else b.boxRect(c - w / 2, a0, c + w / 2, a1, y, th, color);
+    };
+    const dashed = (r: Road, a0: number, a1: number, off: number, w: number, color: Color3, dash: number, gap: number) => {
+      for (let a = a0; a < a1; a += dash + gap) line(r, a, Math.min(a + dash, a1), off, w, color);
+    };
+
+    for (const r of this.map.roads) {
+      const hw = r.width / 2;
+      for (const [a0, a1] of this.freeIntervals(r)) {
+        if (r.kind === 'minor') {
+          if (r.oneWay === 0) dashed(r, a0, a1, 0, 0.15, C.yellow, 3, 3);
+          else {
+            for (let a = a0 + 8; a < a1 - 6; a += 24) this.arrow(b, r, a, r.oneWay);
+          }
+          line(r, a0, a1, -(hw - 0.4), 0.12, C.white);
+          line(r, a0, a1, hw - 0.4, 0.12, C.white);
+        } else {
+          line(r, a0, a1, -0.15, 0.12, C.yellow);
+          line(r, a0, a1, 0.15, 0.12, C.yellow);
+          dashed(r, a0, a1, -hw / 2, 0.12, C.white, 3, 4);
+          dashed(r, a0, a1, hw / 2, 0.12, C.white, 3, 4);
+        }
+      }
+    }
+
+    for (const cw of this.map.crosswalks) {
+      const r = cw.rect;
+      if (cw.axis === 'x') {
+        for (let x = r.x0 + 0.4; x < r.x1 - 0.3; x += 1.0) b.boxRect(x, r.z0 + 0.2, x + 0.5, r.z1 - 0.2, y, th, C.white);
+      } else {
+        for (let z = r.z0 + 0.4; z < r.z1 - 0.3; z += 1.0) b.boxRect(r.x0 + 0.2, z, r.x1 - 0.2, z + 0.5, y, th, C.white);
+      }
+    }
+    for (const s of this.map.stopLines) b.boxRect(s.x0, s.z0, s.x1, s.z1, y, th, C.white);
+    for (const s of this.map.redLines) b.boxRect(s.x0, s.z0, s.x1, s.z1, y, th + 0.005, C.red);
+    for (const p of this.map.parking) {
+      const r = p.rect;
+      const t = 0.08;
+      b.boxRect(r.x0, r.z0, r.x1, r.z0 + t, y, th, C.white);
+      b.boxRect(r.x0, r.z1 - t, r.x1, r.z1, y, th, C.white);
+      b.boxRect(r.x0, r.z0, r.x0 + t, r.z1, y, th, C.white);
+      b.boxRect(r.x1 - t, r.z0, r.x1, r.z1, y, th, C.white);
+    }
+
+    // 機車待轉格（台灣特色）：每個路口右前方的白框
+    for (const it of this.map.intersections) {
+      const hw = it.halfWidth;
+      const boxes: Rect[] = [];
+      if (it.arms.s && it.arms.e) boxes.push({ x0: it.x + hw - 3, z0: it.z - hw + 0.8, x1: it.x + hw - 0.6, z1: it.z - hw + 2.6 });
+      if (it.arms.n && it.arms.w) boxes.push({ x0: it.x - hw + 0.6, z0: it.z + hw - 2.6, x1: it.x - hw + 3, z1: it.z + hw - 0.8 });
+      if (it.arms.w && it.arms.s) boxes.push({ x0: it.x - hw + 0.8, z0: it.z - hw + 0.6, x1: it.x - hw + 2.6, z1: it.z - hw + 3 });
+      if (it.arms.e && it.arms.n) boxes.push({ x0: it.x + hw - 2.6, z0: it.z + hw - 3, x1: it.x + hw - 0.8, z1: it.z + hw - 0.6 });
+      for (const r of boxes) {
+        const t = 0.1;
+        b.boxRect(r.x0, r.z0, r.x1, r.z0 + t, y, th, C.white);
+        b.boxRect(r.x0, r.z1 - t, r.x1, r.z1, y, th, C.white);
+        b.boxRect(r.x0, r.z0, r.x0 + t, r.z1, y, th, C.white);
+        b.boxRect(r.x1 - t, r.z0, r.x1, r.z1, y, th, C.white);
+      }
+    }
+  }
+
+  /** 單行道箭頭 */
+  private arrow(b: MeshBatcher, r: Road, a: number, dir: 1 | -1) {
+    const y = 0.02;
+    // 箭頭方向（俯視角度：0 = 朝北）
+    const heading = r.axis === 'x' ? (dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (dir > 0 ? 0 : Math.PI);
+    const cx = r.axis === 'x' ? a : r.center;
+    const cz = r.axis === 'x' ? r.center : a;
+    const fx = Math.sin(heading), fz = Math.cos(heading);
+    b.box(cx, y, cz, 0.35, 0.02, 3.2, C.white, heading);
+    const tipX = cx + fx * 1.6, tipZ = cz + fz * 1.6;
+    for (const s of [-1, 1]) {
+      const h2 = heading + s * 2.5;
+      b.box(tipX + Math.sin(h2) * 0.55, y, tipZ + Math.cos(h2) * 0.55, 0.35, 0.02, 1.3, C.white, h2);
+    }
+  }
+
+  private buildBuildings(b: MeshBatcher) {
+    const y0 = CONFIG.map.blockHeight;
+    const rng = new Rng(CONFIG.map.seed ^ 0x5eed);
+    for (const bd of this.map.buildings) {
+      switch (bd.kind) {
+        case 'warehouse': this.warehouse(b, bd, y0); break;
+        case 'police': this.police(b, bd, y0); break;
+        case 'temple': this.temple(b, bd, y0); break;
+        case 'school': this.school(b, bd, y0); break;
+        case 'stall': this.stall(b, bd, y0, rng); break;
+        default: this.genericBuilding(b, bd, y0, rng); break;
+      }
+    }
+  }
+
+  private colorFor(bd: Building): Color3 {
+    const pal = PALETTES[bd.kind] ?? PALETTES.house;
+    return hex(pal[Math.floor(bd.colorSeed * pal.length)]);
+  }
+
+  private genericBuilding(b: MeshBatcher, bd: Building, y0: number, rng: Rng) {
+    const r = bd.rect;
+    const col = this.colorFor(bd);
+    b.boxRect(r.x0, r.z0, r.x1, r.z1, y0, bd.height, col);
+    // 每層樓的窗戶帶
+    const floorH = bd.kind === 'factory' ? 4 : 3;
+    const floors = Math.floor(bd.height / floorH);
+    const winCol = bd.kind === 'tower' ? hex('#5d7f9e') : C.window;
+    for (let f = 0; f < floors; f++) {
+      if (bd.kind === 'factory' && f === 0) continue;
+      const wy = y0 + f * floorH + floorH * 0.38;
+      const e = 0.06;
+      b.boxRect(r.x0 + 0.8, r.z0 - e, r.x1 - 0.8, r.z1 + e, wy, floorH * 0.38, winCol);
+      b.boxRect(r.x0 - e, r.z0 + 0.8, r.x1 + e, r.z1 - 0.8, wy, floorH * 0.38, winCol);
+    }
+    // 屋頂
+    const roofCol = col.scale(0.82);
+    b.boxRect(r.x0 - 0.15, r.z0 - 0.15, r.x1 + 0.15, r.z1 + 0.15, y0 + bd.height, 0.4, roofCol);
+    if (rng.chance(0.35)) {
+      // 屋頂水塔（台灣特色）
+      const tx = r.x0 + 1.5 + rng.next() * Math.max(0.1, rectW(r) - 3);
+      const tz = r.z0 + 1.5 + rng.next() * Math.max(0.1, rectH(r) - 3);
+      b.cylinder(tx, y0 + bd.height + 1.2, tz, 1.4, 1.6, hex('#d9dde3'), 8);
+      b.cylinder(tx, y0 + bd.height + 0.4, tz, 0.15, 0.8, C.roofDark, 4);
+    }
+    if (bd.kind === 'tower') {
+      b.boxRect(rectCx(r) - 2, rectCz(r) - 2, rectCx(r) + 2, rectCz(r) + 2, y0 + bd.height + 0.4, 2.2, roofCol.scale(0.9));
+    }
+
+    // 一樓店面：遮雨棚 + 直立招牌
+    if (bd.kind === 'shop' || bd.kind === 'house' || bd.kind === 'tower') {
+      const awningCol = hex(SIGN_COLORS[Math.floor(rng.next() * SIGN_COLORS.length)]);
+      this.facadeAccessory(b, bd, y0, awningCol, rng);
+    }
+  }
+
+  private facadeAccessory(b: MeshBatcher, bd: Building, y0: number, awningCol: Color3, rng: Rng) {
+    const r = bd.rect;
+    const out = 1.3;
+    const ay = y0 + 2.9;
+    // 沿著正面的遮雨棚
+    switch (bd.front) {
+      case 'n': b.boxRect(r.x0 + 0.3, r.z1, r.x1 - 0.3, r.z1 + out, ay, 0.18, awningCol); break;
+      case 's': b.boxRect(r.x0 + 0.3, r.z0 - out, r.x1 - 0.3, r.z0, ay, 0.18, awningCol); break;
+      case 'e': b.boxRect(r.x1, r.z0 + 0.3, r.x1 + out, r.z1 - 0.3, ay, 0.18, awningCol); break;
+      case 'w': b.boxRect(r.x0 - out, r.z0 + 0.3, r.x0, r.z1 - 0.3, ay, 0.18, awningCol); break;
+    }
+    if (bd.kind === 'house' && rng.chance(0.5)) return;
+    if (bd.height < 7) return;
+    // 直立招牌（垂直於立面）
+    const signs = rng.int(1, 2);
+    for (let i = 0; i < signs; i++) {
+      const col = hex(SIGN_COLORS[Math.floor(rng.next() * SIGN_COLORS.length)]);
+      const h = Math.min(bd.height - 4, rng.range(3, 6));
+      const sy = y0 + 3.6;
+      const t = (i + 1) / (signs + 1);
+      switch (bd.front) {
+        case 'n': { const x = r.x0 + rectW(r) * t; b.boxRect(x - 0.12, r.z1, x + 0.12, r.z1 + 1.1, sy, h, col); break; }
+        case 's': { const x = r.x0 + rectW(r) * t; b.boxRect(x - 0.12, r.z0 - 1.1, x + 0.12, r.z0, sy, h, col); break; }
+        case 'e': { const z = r.z0 + rectH(r) * t; b.boxRect(r.x1, z - 0.12, r.x1 + 1.1, z + 0.12, sy, h, col); break; }
+        case 'w': { const z = r.z0 + rectH(r) * t; b.boxRect(r.x0 - 1.1, z - 0.12, r.x0, z + 0.12, sy, h, col); break; }
+      }
+    }
+  }
+
+  private warehouse(b: MeshBatcher, bd: Building, y0: number) {
+    const r = bd.rect;
+    b.boxRect(r.x0, r.z0, r.x1, r.z1, y0, bd.height, hex('#e9e2cf'));
+    // 弧形屋頂（用三層方塊疊）
+    for (let i = 0; i < 3; i++) {
+      const s = i * 2.2;
+      b.boxRect(r.x0 - 0.3, r.z0 + s - 0.3, r.x1 + 0.3, r.z1 - s + 0.3, y0 + bd.height + i * 0.9, 0.9, hex('#d0583f'));
+    }
+    // 鐵捲門
+    const doors = 4;
+    for (let i = 0; i < doors; i++) {
+      const cx = r.x0 + (rectW(r) / doors) * (i + 0.5);
+      b.boxRect(cx - 3.2, r.z0 - 0.1, cx + 3.2, r.z0, y0, 5, hex('#7d8a96'));
+      for (let k = 0; k < 6; k++) b.boxRect(cx - 3.2, r.z0 - 0.15, cx + 3.2, r.z0 - 0.1, y0 + 0.5 + k * 0.8, 0.12, hex('#64707b'));
+    }
+    // 裝卸區黃線
+    b.boxRect(r.x0, r.z0 - 16, r.x1, r.z0 - 15.6, y0, 0.02, C.yellow);
+  }
+
+  private police(b: MeshBatcher, bd: Building, y0: number) {
+    const r = bd.rect;
+    b.boxRect(r.x0, r.z0, r.x1, r.z1, y0, bd.height, hex('#f2f5f8'));
+    b.boxRect(r.x0 - 0.08, r.z0 - 0.08, r.x1 + 0.08, r.z1 + 0.08, y0 + 3.4, 1.0, hex('#1f4e9c'));
+    b.boxRect(r.x0 - 0.06, r.z0 - 0.06, r.x1 + 0.06, r.z1 + 0.06, y0 + 6, 1.3, C.window);
+    b.boxRect(r.x0 - 0.2, r.z0 - 0.2, r.x1 + 0.2, r.z1 + 0.2, y0 + bd.height, 0.5, hex('#1f4e9c'));
+    // 門口紅藍燈
+    b.box(rectCx(r) - 3, y0 + 3, r.z0 - 0.3, 0.6, 0.6, 0.3, hex('#e63946'));
+    b.box(rectCx(r) + 3, y0 + 3, r.z0 - 0.3, 0.6, 0.6, 0.3, hex('#118ab2'));
+  }
+
+  private temple(b: MeshBatcher, bd: Building, y0: number) {
+    const r = bd.rect;
+    b.boxRect(r.x0 - 1, r.z0 - 1, r.x1 + 1, r.z1 + 1, y0, 0.6, hex('#bfb3a3'));
+    b.boxRect(r.x0, r.z0, r.x1, r.z1, y0 + 0.6, 5, hex('#c0392b'));
+    // 層層疊起的屋頂
+    let y = y0 + 5.6;
+    for (let i = 0; i < 3; i++) {
+      const e = 2.2 - i * 1.4;
+      b.boxRect(r.x0 - e, r.z0 - e, r.x1 + e, r.z1 + e, y, 0.7, hex(i === 2 ? '#e4a33a' : '#f0b44c'));
+      y += 0.7;
+    }
+    b.boxRect(r.x0 + 2, rectCz(r) - 0.3, r.x1 - 2, rectCz(r) + 0.3, y, 0.8, hex('#ffd700'));
+    // 屋脊兩端翹起
+    b.box(r.x0 + 1.5, y + 1.0, rectCz(r), 0.5, 1.6, 0.5, hex('#2a9d8f'));
+    b.box(r.x1 - 1.5, y + 1.0, rectCz(r), 0.5, 1.6, 0.5, hex('#2a9d8f'));
+    // 紅燈籠
+    for (const dx of [-4, 4]) b.sphere(rectCx(r) + dx, y0 + 4, r.z0 - 0.8, 0.9, 1.1, 0.9, hex('#ff3b30'));
+    // 香爐
+    b.cylinder(rectCx(r), y0 + 0.8, r.z0 - 8, 1.6, 1.6, hex('#8d6e3f'), 8);
+  }
+
+  private school(b: MeshBatcher, bd: Building, y0: number) {
+    const r = bd.rect;
+    b.boxRect(r.x0, r.z0, r.x1, r.z1, y0, bd.height, hex('#e9c49a'));
+    for (let f = 0; f < 4; f++) {
+      b.boxRect(r.x0 + 1, r.z0 - 0.08, r.x1 - 1, r.z1 + 0.08, y0 + f * 3 + 1.1, 1.2, C.window);
+    }
+    b.boxRect(r.x0 - 0.2, r.z0 - 0.2, r.x1 + 0.2, r.z1 + 0.2, y0 + bd.height, 0.5, hex('#c0563f'));
+    // 升旗台
+    b.cylinder(rectCx(r), y0 + 5, r.z0 - 10, 0.15, 10, hex('#dddddd'), 5);
+    b.box(rectCx(r) + 0.7, y0 + 9.3, r.z0 - 10, 1.2, 0.8, 0.05, hex('#e63946'));
+  }
+
+  private stall(b: MeshBatcher, bd: Building, y0: number, rng: Rng) {
+    const r = bd.rect;
+    const col = this.colorFor(bd);
+    b.boxRect(r.x0 + 0.2, r.z0 + 0.2, r.x1 - 0.2, r.z1 - 0.2, y0, 1.0, hex('#e7dccb'));
+    for (const [x, z] of [[r.x0 + 0.3, r.z0 + 0.3], [r.x1 - 0.3, r.z0 + 0.3], [r.x0 + 0.3, r.z1 - 0.3], [r.x1 - 0.3, r.z1 - 0.3]]) {
+      b.box(x, y0 + bd.height / 2, z, 0.12, bd.height, 0.12, C.roofDark);
+    }
+    b.boxRect(r.x0 - 0.3, r.z0 - 0.3, r.x1 + 0.3, r.z1 + 0.3, y0 + bd.height, 0.25, col);
+    if (bd.zone === 'nightmarket' && rng.chance(0.6)) {
+      b.sphere(rectCx(r), y0 + bd.height - 0.5, rectCz(r), 0.5, 0.6, 0.5, hex('#ff5a36'));
+    }
+  }
+
+  private buildTrees(b: MeshBatcher) {
+    const y0 = CONFIG.map.blockHeight;
+    for (const t of this.map.trees) {
+      b.cylinder(t.x, y0 + 1.1 * t.size, t.z, 0.35 * t.size, 2.2 * t.size, C.trunk, 5);
+      const green = (Math.abs(t.x * 13 + t.z * 7) % 3) < 1 ? C.grassDark : hex('#4f9a4a');
+      b.sphere(t.x, y0 + 3.1 * t.size, t.z, 3.0 * t.size, 2.8 * t.size, 3.0 * t.size, green);
+    }
+    // 外環道旁的行道樹
+    const lines = CONFIG.map.mainRoadLines;
+    const edge = lines[lines.length - 1] + CONFIG.map.mainRoadWidth / 2 + CONFIG.map.sidewalkWidth + 2.5;
+    for (let a = -edge; a <= edge; a += 14) {
+      for (const [x, z] of [[a, edge], [a, -edge], [edge, a], [-edge, a]]) {
+        b.cylinder(x, 1.1, z, 0.4, 2.2, C.trunk, 5);
+        b.sphere(x, 3.2, z, 3.2, 3, 3.2, C.grassDark);
+      }
+    }
+  }
+
+  /** 地圖外的遠景：山和稻田，讓世界不像飄在空中。 */
+  private buildScenery(b: MeshBatcher) {
+    const rng = new Rng(77);
+    const g = CONFIG.map.groundHalfSize;
+    for (let i = 0; i < 40; i++) {
+      const ang = (i / 40) * Math.PI * 2 + rng.range(-0.05, 0.05);
+      const d = g + rng.range(-30, 40);
+      const s = rng.range(60, 130);
+      b.sphere(Math.sin(ang) * d, 0, Math.cos(ang) * d, s, rng.range(40, 90), s, hex(rng.pick(['#6fb46a', '#5ea35c', '#7fbf74', '#8ccf80'])));
+    }
+    const field = hex('#a8d977');
+    for (let i = 0; i < 12; i++) {
+      const ang = rng.range(0, Math.PI * 2);
+      const d = rng.range(330, 380);
+      const cx = Math.sin(ang) * d, cz = Math.cos(ang) * d;
+      b.boxRect(cx - 20, cz - 15, cx + 20, cz + 15, 0, 0.05, field);
+    }
+  }
+
+  private buildLandmarkSigns() {
+    for (const lm of this.map.landmarks) {
+      const bd = this.map.buildings.find((b) => Math.abs(rectCx(b.rect) - lm.x) < 0.1 && Math.abs(b.rect.z0 - lm.z) < 0.1);
+      const height = bd ? Math.min(bd.height - 1.2, 7) : 4;
+      this.makeSign(lm.name, lm.x, height + CONFIG.map.blockHeight, lm.z - 0.4, lm.heading - Math.PI);
+    }
+  }
+
+  makeSign(text: string, x: number, y: number, z: number, rotY: number): Mesh {
+    const scene = this.scene;
+    const w = 128 * text.length + 64;
+    const tex = new DynamicTexture(`sign-${text}`, { width: w, height: 160 }, scene, true);
+    const ctx = tex.getContext() as CanvasRenderingContext2D;
+    ctx.fillStyle = '#b3261e';
+    ctx.fillRect(0, 0, w, 160);
+    ctx.strokeStyle = '#ffd166';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(5, 5, w - 10, 150);
+    ctx.font = 'bold 110px "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", sans-serif';
+    ctx.fillStyle = '#fff6d5';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, w / 2, 86);
+    tex.update();
+    const mat = new StandardMaterial(`signMat-${text}`, scene);
+    mat.diffuseTexture = tex;
+    mat.emissiveColor = new Color3(0.45, 0.45, 0.45);
+    mat.specularColor = Color3.Black();
+    const pw = (w / 160) * 1.6;
+    const plane = MeshBuilder.CreatePlane(`signPlane-${text}`, { width: pw, height: 1.6 }, scene);
+    plane.material = mat;
+    plane.position.set(x, y, z);
+    plane.rotation.y = rotY;
+    plane.isPickable = false;
+    plane.freezeWorldMatrix();
+    return plane;
+  }
+}

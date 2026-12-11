@@ -1,0 +1,238 @@
+import {
+  Color3, Mesh, MeshBuilder, Scene, StandardMaterial, TransformNode,
+} from './babylon';
+import { CONFIG } from '../config/config';
+import { clamp } from '../core/math';
+import type { CourierState } from '../sim/Courier';
+import { hex } from './MeshBatcher';
+
+function mat(scene: Scene, name: string, c: Color3, emissive = 0): StandardMaterial {
+  const m = new StandardMaterial(name, scene);
+  m.diffuseColor = c;
+  m.specularColor = new Color3(0.08, 0.08, 0.08);
+  if (emissive) m.emissiveColor = c.scale(emissive);
+  return m;
+}
+
+/** 大頭短身的卡通角色 */
+class Character {
+  root: TransformNode;
+  private legL: TransformNode;
+  private legR: TransformNode;
+  private armL: TransformNode;
+  private armR: TransformNode;
+  private body: TransformNode;
+
+  constructor(scene: Scene, id: string, color: Color3) {
+    this.root = new TransformNode(`char-${id}`, scene);
+    this.body = new TransformNode(`charBody-${id}`, scene);
+    this.body.parent = this.root;
+    const shirt = mat(scene, `shirt-${id}`, color);
+    const pants = mat(scene, `pants-${id}`, hex('#3d4a5c'));
+    const skin = mat(scene, `skin-${id}`, hex('#f5c9a0'));
+    const helmet = mat(scene, `helmet-${id}`, color.scale(1.1));
+    const dark = mat(scene, `dark-${id}`, hex('#222222'));
+
+    const torso = MeshBuilder.CreateCylinder(`torso-${id}`, { height: 0.55, diameterTop: 0.42, diameterBottom: 0.5, tessellation: 8 }, scene);
+    torso.material = shirt;
+    torso.parent = this.body;
+    torso.position.y = 0.75;
+
+    const head = MeshBuilder.CreateSphere(`head-${id}`, { diameter: 0.62, segments: 8 }, scene);
+    head.material = skin;
+    head.parent = this.body;
+    head.position.y = 1.3;
+    const hel = MeshBuilder.CreateSphere(`helm-${id}`, { diameter: 0.7, segments: 8, slice: 0.55 }, scene);
+    hel.material = helmet;
+    hel.parent = head;
+    hel.position.y = 0.04;
+    const visor = MeshBuilder.CreateBox(`visor-${id}`, { width: 0.5, height: 0.06, depth: 0.2 }, scene);
+    visor.material = dark;
+    visor.parent = head;
+    visor.position.set(0, 0.12, 0.3);
+    for (const sx of [-0.12, 0.12]) {
+      const eye = MeshBuilder.CreateSphere(`eye-${id}-${sx}`, { diameter: 0.08, segments: 4 }, scene);
+      eye.material = dark;
+      eye.parent = head;
+      eye.position.set(sx, 0.0, 0.29);
+    }
+
+    const mkLimb = (name: string, x: number, y: number, len: number, w: number, m: StandardMaterial) => {
+      const pivot = new TransformNode(`${name}-${id}`, scene);
+      pivot.parent = this.body;
+      pivot.position.set(x, y, 0);
+      const limb = MeshBuilder.CreateBox(`${name}Mesh-${id}`, { width: w, height: len, depth: w }, scene);
+      limb.material = m;
+      limb.parent = pivot;
+      limb.position.y = -len / 2;
+      return pivot;
+    };
+    this.legL = mkLimb('legL', -0.12, 0.5, 0.48, 0.17, pants);
+    this.legR = mkLimb('legR', 0.12, 0.5, 0.48, 0.17, pants);
+    this.armL = mkLimb('armL', -0.28, 0.98, 0.42, 0.13, shirt);
+    this.armR = mkLimb('armR', 0.28, 0.98, 0.42, 0.13, shirt);
+  }
+
+  poseWalk(phase: number, amount: number) {
+    const s = Math.sin(phase) * 0.7 * amount;
+    this.legL.rotation.x = s;
+    this.legR.rotation.x = -s;
+    this.armL.rotation.x = -s * 0.8;
+    this.armR.rotation.x = s * 0.8;
+    this.armL.rotation.z = 0;
+    this.armR.rotation.z = 0;
+    this.body.position.y = Math.abs(Math.cos(phase)) * 0.06 * amount;
+  }
+
+  poseRide() {
+    this.legL.rotation.x = -1.35;
+    this.legR.rotation.x = -1.35;
+    this.armL.rotation.x = -1.2;
+    this.armR.rotation.x = -1.2;
+    this.armL.rotation.z = 0.15;
+    this.armR.rotation.z = -0.15;
+    this.body.position.y = 0;
+  }
+}
+
+/** 機車 */
+class Scooter {
+  root: TransformNode;
+  tilt: TransformNode;
+  private wheels: TransformNode[] = [];
+  private wheelSpin = 0;
+  headlight: Mesh;
+  boostFlame: Mesh;
+
+  constructor(scene: Scene, id: string, color: Color3) {
+    this.root = new TransformNode(`bike-${id}`, scene);
+    this.tilt = new TransformNode(`bikeTilt-${id}`, scene);
+    this.tilt.parent = this.root;
+    const body = mat(scene, `bikeBody-${id}`, hex('#f4f4f4'));
+    const accent = mat(scene, `bikeAccent-${id}`, color);
+    const dark = mat(scene, `bikeDark-${id}`, hex('#2a2a2e'));
+    const box = mat(scene, `bikeBox-${id}`, color.scale(0.9));
+
+    const part = (name: string, w: number, h: number, d: number, x: number, y: number, z: number, m: StandardMaterial) => {
+      const p = MeshBuilder.CreateBox(`${name}-${id}`, { width: w, height: h, depth: d }, scene);
+      p.material = m;
+      p.parent = this.tilt;
+      p.position.set(x, y, z);
+      return p;
+    };
+    part('deck', 0.42, 0.1, 0.7, 0, 0.36, 0.05, dark);
+    part('rearBody', 0.44, 0.38, 0.8, 0, 0.6, -0.42, body);
+    part('stripe', 0.46, 0.08, 0.8, 0, 0.62, -0.42, accent);
+    part('seat', 0.36, 0.1, 0.7, 0, 0.84, -0.32, dark);
+    const front = part('front', 0.48, 0.85, 0.22, 0, 0.72, 0.5, body);
+    front.rotation.x = -0.2;
+    part('frontAccent', 0.5, 0.25, 0.24, 0, 0.98, 0.55, accent);
+    part('handle', 0.78, 0.07, 0.07, 0, 1.18, 0.5, dark);
+    part('mirrorL', 0.04, 0.22, 0.04, -0.34, 1.3, 0.52, dark);
+    part('mirrorR', 0.04, 0.22, 0.04, 0.34, 1.3, 0.52, dark);
+    // 外送箱
+    part('deliveryBox', 0.62, 0.55, 0.58, 0, 1.18, -0.72, box);
+    part('deliveryLid', 0.66, 0.06, 0.62, 0, 1.48, -0.72, accent);
+
+    this.headlight = MeshBuilder.CreateBox(`headlight-${id}`, { width: 0.2, height: 0.12, depth: 0.05 }, scene);
+    this.headlight.material = mat(scene, `hl-${id}`, hex('#fff6c0'), 1);
+    this.headlight.parent = this.tilt;
+    this.headlight.position.set(0, 1.0, 0.63);
+
+    this.boostFlame = MeshBuilder.CreateCylinder(`flame-${id}`, { diameterTop: 0, diameterBottom: 0.25, height: 0.7, tessellation: 6 }, scene);
+    const fm = mat(scene, `flameMat-${id}`, hex('#ff8a1c'), 1);
+    fm.disableLighting = true;
+    this.boostFlame.material = fm;
+    this.boostFlame.parent = this.tilt;
+    this.boostFlame.rotation.x = -Math.PI / 2;
+    this.boostFlame.position.set(0.18, 0.4, -1.1);
+    this.boostFlame.isVisible = false;
+
+    for (const z of [0.62, -0.62]) {
+      const w = MeshBuilder.CreateCylinder(`wheel-${id}-${z}`, { diameter: 0.56, height: 0.16, tessellation: 10 }, scene);
+      w.material = dark;
+      w.rotation.z = Math.PI / 2;
+      const hub = new TransformNode(`wheelHub-${id}-${z}`, scene);
+      hub.parent = this.tilt;
+      hub.position.set(0, 0.28, z);
+      w.parent = hub;
+      this.wheels.push(hub);
+    }
+  }
+
+  spin(distance: number) {
+    this.wheelSpin += distance / 0.28;
+    for (const w of this.wheels) w.rotation.x = this.wheelSpin;
+  }
+}
+
+/** 一位送貨員的 3D 外觀（機車 + 人），每幀依模擬狀態更新。 */
+export class CourierView {
+  readonly character: Character;
+  readonly scooter: Scooter;
+  private shadowChar: Mesh;
+  private shadowBike: Mesh;
+  private walkPhase = 0;
+  private lastBikeX = 0;
+  private lastBikeZ = 0;
+
+  constructor(scene: Scene, state: CourierState) {
+    const color = hex(state.color);
+    this.character = new Character(scene, state.id, color);
+    this.scooter = new Scooter(scene, state.id, color);
+    const sm = new StandardMaterial(`shadow-${state.id}`, scene);
+    sm.diffuseColor = Color3.Black();
+    sm.alpha = 0.3;
+    sm.specularColor = Color3.Black();
+    sm.disableLighting = true;
+    const disc = (n: string, sx: number, sz: number) => {
+      const d = MeshBuilder.CreateDisc(n, { radius: 0.5, tessellation: 16 }, scene);
+      d.rotation.x = Math.PI / 2;
+      d.scaling.set(sx, sz, 1);
+      d.material = sm;
+      d.isPickable = false;
+      return d;
+    };
+    this.shadowChar = disc(`shadowChar-${state.id}`, 0.8, 0.8);
+    this.shadowBike = disc(`shadowBike-${state.id}`, 0.9, 2.2);
+    this.lastBikeX = state.bike.x;
+    this.lastBikeZ = state.bike.z;
+  }
+
+  sync(s: CourierState, groundAt: (x: number, z: number) => number, dt: number) {
+    const b = s.bike;
+    const bikeY = groundAt(b.x, b.z);
+    this.scooter.root.position.set(b.x, bikeY, b.z);
+    this.scooter.root.rotation.y = b.heading;
+    this.scooter.tilt.rotation.z = -b.lean * 0.4;
+    const moved = Math.hypot(b.x - this.lastBikeX, b.z - this.lastBikeZ) * Math.sign(b.speed || 1);
+    this.scooter.spin(moved);
+    this.lastBikeX = b.x;
+    this.lastBikeZ = b.z;
+    this.scooter.boostFlame.isVisible = b.boosting;
+    if (b.boosting) this.scooter.boostFlame.scaling.y = 0.8 + Math.random() * 0.5;
+    this.shadowBike.position.set(b.x, bikeY + 0.03, b.z);
+    this.shadowBike.rotation.y = b.heading;
+
+    const ch = this.character;
+    const riding = s.mode === 'ride' || (s.mode === 'mounting' && s.modeProgress > 0.6) || (s.mode === 'dismounting' && s.modeProgress < 0.4);
+    if (riding) {
+      if (ch.root.parent !== this.scooter.tilt) {
+        ch.root.parent = this.scooter.tilt;
+        ch.root.position.set(0, 0.45, -0.25);
+        ch.root.rotation.set(0, 0, 0);
+      }
+      ch.poseRide();
+      this.shadowChar.isVisible = false;
+    } else {
+      if (ch.root.parent) ch.root.parent = null;
+      ch.root.position.set(s.x, s.y, s.z);
+      ch.root.rotation.y = s.heading;
+      const speed = s.mode === 'walk' ? s.walkSpeed : 2;
+      this.walkPhase += speed * dt * 2.2;
+      ch.poseWalk(this.walkPhase, clamp(speed / CONFIG.walk.speed, 0, 1.2));
+      this.shadowChar.isVisible = true;
+      this.shadowChar.position.set(s.x, s.y + 0.03, s.z);
+    }
+  }
+}

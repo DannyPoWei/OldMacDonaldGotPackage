@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>王老先生有快遞</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛵</text></svg>" />
+  </head>
+  <body>
+    <canvas id="game" tabindex="0"></canvas>
+
+    <div id="hud">
+      <div class="panel" id="status">
+        <div class="row big"><span id="hud-mode">🛵 騎車中</span></div>
+        <div class="row speedrow"><span id="hud-speed" class="speed">0</span><span class="unit">km/h</span>
+          <span class="limit-sign"><span id="hud-limit">—</span></span></div>
+        <div class="row"><span id="hud-place"></span></div>
+        <div class="row" id="hud-light"></div>
+        <div class="row boost"><span>衝刺</span><div class="bar"><div id="hud-boost-fill"></div></div></div>
+        <div class="row warn" id="hud-warn"></div>
+      </div>
+      <canvas id="minimap" width="220" height="220"></canvas>
+      <div id="hint"></div>
+      <div id="progress"><div id="progress-fill"></div></div>
+      <div id="keys">
+        <b>WASD</b> 移動　<b>Shift</b> 衝刺　<b>F</b> 上下車　<b>H</b> 喇叭　<b>滑鼠拖曳</b> 轉視角　<b>滾輪</b> 遠近
+        　<b>C</b> 俯瞰　<b>M</b> 全地圖　<b>N</b> 靜音　<b>Esc</b> 說明
+      </div>
+      <div id="hud-fps"></div>
+      <div id="stage-tag">第 1 階段試玩版：地圖・紅綠燈・機車</div>
+    </div>
+
+    <div id="bigmap-wrap"><div class="title">全地圖（按 M 關閉）</div><canvas id="bigmap" width="640" height="640"></canvas></div>
+
+    <div id="help">
+      <div class="card">
+        <h2>操作說明</h2>
+        <table>
+          <tr><td>W / S</td><td>騎車：油門 / 煞車、倒車　步行：前進 / 後退</td></tr>
+          <tr><td>A / D</td><td>騎車：轉彎　步行：左右移動</td></tr>
+          <tr><td>Shift</td><td>衝刺（騎車有能量條，步行是小跑步）</td></tr>
+          <tr><td>F</td><td>上下機車（騎車時會先自動減速，上下車各要 1 秒）</td></tr>
+          <tr><td>H</td><td>按喇叭</td></tr>
+          <tr><td>滑鼠拖曳</td><td>轉動視角（騎車時放開會自動轉回車後）</td></tr>
+          <tr><td>滾輪</td><td>拉近 / 拉遠</td></tr>
+          <tr><td>C</td><td>切換高空俯瞰</td></tr>
+          <tr><td>M</td><td>全地圖</td></tr>
+          <tr><td>N</td><td>靜音</td></tr>
+          <tr><td>手把</td><td>左類比移動、RT 衝刺、LB 上下車、B 喇叭、右類比轉視角</td></tr>
+        </table>
+        <p>這一版只有地圖、紅綠燈和機車，還不能送貨或被抓。左上角的「⚠」只是預告哪些行為之後會被檢舉。</p>
+        <p class="muted">點一下或按 Esc 關閉</p>
+      </div>
+    </div>
+
+    <div id="start">
+      <div class="card">
+        <h1>王老先生有快遞</h1>
+        <p class="sub">第 1 階段試玩版：在 600 × 600 公尺的小鎮裡騎機車、下車走路、看紅綠燈</p>
+        <ul>
+          <li><b>WASD</b> 騎車 / 走路，<b>Shift</b> 衝刺</li>
+          <li><b>F</b> 上下機車，<b>H</b> 喇叭</li>
+          <li><b>滑鼠拖曳</b> 轉視角，<b>M</b> 全地圖，<b>C</b> 俯瞰</li>
+        </ul>
+        <button id="start-btn">開始騎車（Enter）</button>
+        <p class="muted">建議使用桌機的 Chrome、Edge 或 Firefox</p>
+      </div>
+    </div>
+
+    <div id="loading"><div>地圖產生中…</div></div>
+
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

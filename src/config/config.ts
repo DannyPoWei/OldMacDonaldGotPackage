@@ -1,0 +1,41 @@
+import raw from './gameConfig.json';
+
+export type ZoneKind =
+  | 'industrial' | 'river' | 'residential'
+  | 'market' | 'center' | 'school'
+  | 'nightmarket' | 'temple' | 'park';
+
+export interface GameConfig {
+  sim: { tickRate: number; maxStepsPerFrame: number };
+  map: {
+    seed: number;
+    halfSize: number;
+    groundHalfSize: number;
+    mainRoadLines: number[];
+    mainRoadWidth: number;
+    minorRoadWidth: number;
+    sidewalkWidth: number;
+    crosswalkWidth: number;
+    blockHeight: number;
+    minorRoadFractionRange: [number, number];
+    oneWayChance: number;
+    speedLimitKmh: { ring: number; main: number; minor: number; school: number };
+    redLineLengthFromIntersection: number;
+    zones: ZoneKind[][];
+  };
+  trafficLight: { greenSec: number; yellowSec: number; allRedSec: number; offsetStepSec: number };
+  bike: {
+    maxSpeed: number; reverseMaxSpeed: number; acceleration: number; brakeDeceleration: number;
+    coastDeceleration: number; turnRate: number; highSpeedTurnFactor: number;
+    boostMultiplier: number; boostSeconds: number; boostRechargeSeconds: number;
+    radius: number; mountSeconds: number; mountRange: number; dismountMaxSpeed: number;
+  };
+  walk: { speed: number; sprintMultiplier: number; radius: number; acceleration: number };
+  camera: {
+    rideDistance: number; rideHeight: number; walkDistance: number; walkHeight: number;
+    followSharpness: number; minZoom: number; maxZoom: number; topDownHeight: number; fov: number;
+  };
+}
+
+/** 遊戲設定（來自 gameConfig.json）。程式其他地方一律從這裡讀數值，不要寫死。 */
+export const CONFIG = raw as unknown as GameConfig;

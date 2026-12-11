@@ -1,0 +1,24 @@
+/**
+ * 玩家的操作輸入。這是連線時房客要送給房主的唯一資料，所以只放「按了什麼」，
+ * 不放任何結果。按一下就觸發的動作用「計數器」表示，封包遺失也不會漏掉。
+ */
+export interface PlayerInput {
+  /** 左右（-1 左、1 右）：騎車時是轉向，步行時是橫移 */
+  moveX: number;
+  /** 前後（-1 後、1 前）：騎車時是油門／煞車，步行時是前進後退 */
+  moveY: number;
+  boost: boolean;
+  horn: boolean;
+  /** 上下機車：每按一次 +1 */
+  toggleBikeCount: number;
+  /** 互動鍵（取貨、送貨、開單）：每按一次 +1，第 2 階段才用到 */
+  interactCount: number;
+  /** 攝影機朝向（步行時「往前」就是往攝影機看的方向） */
+  cameraYaw: number;
+}
+
+export const emptyInput = (): PlayerInput => ({
+  moveX: 0, moveY: 0, boost: false, horn: false, toggleBikeCount: 0, interactCount: 0, cameraYaw: 0,
+});
+
+export type PlayerRole = 'courier' | 'police';

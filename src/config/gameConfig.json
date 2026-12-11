@@ -1,0 +1,72 @@
+{
+  "_說明": "所有可調參數集中在這裡。單位：公尺、秒、公尺/秒，速限是 km/h。",
+
+  "sim": {
+    "tickRate": 60,
+    "maxStepsPerFrame": 5
+  },
+
+  "map": {
+    "seed": 20261211,
+    "halfSize": 300,
+    "groundHalfSize": 420,
+    "mainRoadLines": [-285, -95, 95, 285],
+    "mainRoadWidth": 12,
+    "minorRoadWidth": 8,
+    "sidewalkWidth": 3,
+    "crosswalkWidth": 3.5,
+    "blockHeight": 0.15,
+    "minorRoadFractionRange": [0.38, 0.62],
+    "oneWayChance": 0.35,
+    "speedLimitKmh": { "ring": 50, "main": 50, "minor": 40, "school": 30 },
+    "redLineLengthFromIntersection": 22,
+    "zones": [
+      ["industrial", "river", "residential"],
+      ["market", "center", "school"],
+      ["nightmarket", "temple", "park"]
+    ]
+  },
+
+  "trafficLight": {
+    "greenSec": 12,
+    "yellowSec": 3,
+    "allRedSec": 1,
+    "offsetStepSec": 4
+  },
+
+  "bike": {
+    "maxSpeed": 15,
+    "reverseMaxSpeed": 4,
+    "acceleration": 9,
+    "brakeDeceleration": 22,
+    "coastDeceleration": 3,
+    "turnRate": 2.6,
+    "highSpeedTurnFactor": 0.45,
+    "boostMultiplier": 1.35,
+    "boostSeconds": 3,
+    "boostRechargeSeconds": 6,
+    "radius": 0.7,
+    "mountSeconds": 1,
+    "mountRange": 2.8,
+    "dismountMaxSpeed": 1.5
+  },
+
+  "walk": {
+    "speed": 5,
+    "sprintMultiplier": 1.3,
+    "radius": 0.35,
+    "acceleration": 30
+  },
+
+  "camera": {
+    "rideDistance": 9,
+    "rideHeight": 4.2,
+    "walkDistance": 6.5,
+    "walkHeight": 3.2,
+    "followSharpness": 6,
+    "minZoom": 0.5,
+    "maxZoom": 3.5,
+    "topDownHeight": 70,
+    "fov": 1.0
+  }
+}
