@@ -109,7 +109,7 @@ export class CameraRig {
       // 招牌和遮雨棚會從牆面突出約 1.3 公尺，所以建築物外擴一圈也算擋住，
       // 不然攝影機會卡在招牌中間，畫面上出現細長的色條（v0.2.4 修正）。
       // 角色本身若站在外擴範圍裡（例如在門口按門鈴），一開始那段不算。
-      // v0.5.3（Danny）：右鍵拖曳視角時不閃建築、不自動拉近。要改回以前的方式，把 camera.buildingAvoid 設成 "always"。
+      // v0.5.4（Danny）：預設 never，被建築擋住也不自動拉近。改回以前的方式：camera.buildingAvoid 設成 "always"（只在拖曳時不閃："notWhileDragging"）。
       const avoid = cc.buildingAvoid === 'always' || (cc.buildingAvoid === 'notWhileDragging' && this.dragHold <= 0);
       if (avoid) desired = this.clipToBuildings(tgt, desired);
     }

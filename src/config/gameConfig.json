@@ -217,7 +217,7 @@
     "topDownHeight": 70,
     "fov": 1.0,
     "rotateSpeed": 0.006,
-    "buildingAvoid": "notWhileDragging",
+    "buildingAvoid": "never",
     "dragAvoidResumeSec": 0.35
   },
   "minimap": {
