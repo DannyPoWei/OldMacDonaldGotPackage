@@ -117,9 +117,9 @@ export class Hud {
     if (playing && action && action.kind === 'payTow') {
       hint = `🚚 拖吊場：按住 <b>E</b> 付 ${CONFIG.tow.fee} 分領回機車`;
     } else if (playing && action && action.kind === 'ticket') {
-      hint = `🚨 按住 <b>E</b> 開罰單：${action.target.name}（${action.cases} 件案件）`;
+      hint = `🚨 按 <b>E</b> 開罰單：${action.target.name}（${action.cases} 件案件）`;
     } else if (playing && action && action.kind === 'ticketNeedWalk') {
-      hint = `🚨 ${action.target.name}在走路，按 <b>F</b> 下車追過去開單`;
+      hint = `🚨 ${action.target.name}就在旁邊！按 <b>F</b> 下車，走過去按 E 開單`;
     } else if (playing && action && 'order' in action) {
       const o = action.order;
       const dot = `<span class="cdot" style="background:${o.color}"></span>`;

@@ -3,6 +3,7 @@ import type { MapData } from '../map/MapData';
 import type { CourierState } from '../sim/Courier';
 import { cargoWeight, urgentLimitSec, type Order } from '../sim/Orders';
 import type { GameEvent, WorldSnapshot } from '../sim/World';
+import type { Case } from '../sim/Enforcement';
 import { VIOLATIONS } from '../sim/Violations';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -27,6 +28,10 @@ export class RoundUi {
   private lastOrdersHtml = '';
   private shownResults = false;
   ordersVisible = true;
+  /** 警察看得到的通緝犯（main 每幀更新） */
+  visibleWanted = new Set<string>();
+  /** 鏡頭水平角（給方向箭頭用） */
+  viewYaw = 0;
   onRestart: (() => void) | null = null;
   /** 一場比賽（多局）的資訊：結算畫面用 */
   match = { round: 1, rounds: 2, nextLabel: '', scores: [] as { role: string; score: number }[] };
@@ -59,8 +64,8 @@ export class RoundUi {
     this.intro.classList.toggle('show', snap.phase === 'intro');
     this.introLine.textContent = `「${snap.introLine}」`;
     $('intro-rule').innerHTML = me.role === 'police'
-      ? `第 ${this.match.round} / ${this.match.rounds} 局：<b>你是警察！</b>路人報案後小地圖會出現紅圈，追到被報案的送貨員 5 公尺內按住 E 開罰單｜沒有待處理案件時每秒 +2 分｜H 開關警笛`
-      : `第 ${this.match.round} / ${this.match.rounds} 局：<b>你是送貨員</b>｜到光柱按住 E 取貨，送到同色光柱下車按門鈴交貨｜違規被路人看到會報警，小心警察｜最後 60 秒分數 ×1.5`;
+      ? `<b>你是警察！</b>路人報案後小地圖會出現紅圈，追到被報案的送貨員，下車走到 6 公尺內按 E 開罰單｜沒有待處理案件時每秒 +2 分｜H 開關警笛`
+      : `<b>你是送貨員</b>｜到光柱按住 E 取貨，送到同色光柱下車按門鈴交貨｜違規被路人看到會報警，小心警察｜最後 60 秒分數 ×1.5`;
     const cd = snap.phase === 'countdown' ? Math.ceil(CONFIG.round.countdownSec - snap.phaseTime) : 0;
     const showGo = snap.phase === 'playing' && snap.phaseTime < 1;
     this.countdown.textContent = cd > 0 ? String(cd) : showGo ? '開始！' : '';
@@ -76,26 +81,45 @@ export class RoundUi {
     if (this.ordersVisible) this.renderOrders(snap, me);
   }
 
+  /**
+   * 警察的通緝名單：一個人一行（不再一件一件列）。
+   * 看得到的人標「🎯 就在附近」；看不到的顯示最近一次報案的方向和距離。
+   */
   private renderPoliceBoard(snap: WorldSnapshot, me: CourierState) {
-    const cases = [...snap.cases].sort((a, b) => b.createdAt - a.createdAt);
-    let html = `<div class="o-title">報案清單 <span class="load">${cases.length ? `${cases.length} 件待處理` : '治安良好 +2/秒'}</span></div>`;
-    if (!cases.length) html += '<div class="o-empty">目前沒有報案，開著警車巡邏吧！</div>';
-    for (const k of cases) {
-      const who = snap.couriers.find((c) => c.id === k.offenderId);
-      const left = Math.max(0, Math.ceil(k.expiresAt - snap.time));
-      const d = Math.round(Math.hypot(k.x - me.x, k.z - me.z));
-      const sev = { high: '高', medium: '中', low: '低' }[k.severity];
-      const shown = k.showUntil >= snap.time;
-      html += `<div class="order" style="border-color:${k.repeat ? '#ff2d55' : '#ff3b30'}"><div class="o-top"><span class="o-dot" style="background:${who?.color ?? '#999'}"></span>` +
-        `<span class="o-item">${who?.name ?? '?'}：${VIOLATIONS[k.type].name}</span>${k.flagrant ? '<b class="urgent">現行犯</b>' : ''}${k.repeat ? '<b class="urgent">累犯</b>' : ''}` +
-        `<span class="o-pts">${k.fine} 分</span></div>` +
-        `<div class="o-route">嚴重度 ${sev}｜報案點 <b>${d}m</b>${shown ? '' : '（圈圈已消失）'}｜${left} 秒後失效</div></div>`;
+    const byWho = new Map<string, Case[]>();
+    for (const k of snap.cases) byWho.set(k.offenderId, [...(byWho.get(k.offenderId) ?? []), k]);
+    const mx = me.mode === 'ride' ? me.bike.x : me.x, mz = me.mode === 'ride' ? me.bike.z : me.z;
+    const rows = [...byWho.entries()].map(([id, ks]) => {
+      const who = snap.couriers.find((c) => c.id === id);
+      const last = ks.reduce((a, b) => (b.createdAt > a.createdAt ? b : a));
+      const seen = this.visibleWanted.has(id);
+      const x = seen && who ? (who.mode === 'ride' ? who.bike.x : who.x) : last.x;
+      const z = seen && who ? (who.mode === 'ride' ? who.bike.z : who.z) : last.z;
+      const dist = Math.hypot(x - mx, z - mz);
+      return { who, ks, seen, dist, arrow: this.arrowTo(x - mx, z - mz), fine: ks.reduce((s, k) => s + k.fine, 0) };
+    }).sort((a, b) => Number(b.seen) - Number(a.seen) || a.dist - b.dist);
+    let html = `<div class="o-title">通緝名單 <span class="load">${rows.length ? `${rows.length} 人` : '治安良好 +2/秒'}</span></div>`;
+    if (!rows.length) html += '<div class="o-empty">目前沒有人被報案，開著警車巡邏吧！</div>';
+    for (const r of rows.slice(0, 4)) {
+      const where = r.seen ? `<b class="urgent">🎯 看得到</b> ${r.arrow} ${Math.round(r.dist)}m` : `📍 ${r.arrow} ${Math.round(r.dist)}m`;
+      html += `<div class="order" style="border-color:${r.seen ? '#ff2d55' : '#ff9f1a'}"><div class="o-top"><span class="o-dot" style="background:${r.who?.color ?? '#999'}"></span>` +
+        `<span class="o-item">${r.who?.name ?? '?'}</span>${where}<span class="o-pts">${r.ks.length} 件</span></div></div>`;
     }
-    html += '<div class="o-foot">追到 5 公尺內按住 E 開單｜對方走路時要下車｜Tab 隱藏</div>';
+    if (rows.length > 4) html += `<div class="o-route">還有 ${rows.length - 4} 人…</div>`;
+    html += '<div class="o-foot">下車走到 6 公尺內按 E 開單｜Tab 隱藏</div>';
     if (html !== this.lastOrdersHtml) {
       this.orders.innerHTML = html;
       this.lastOrdersHtml = html;
     }
+  }
+
+  /** 以目前鏡頭方向為「上」的方向箭頭 */
+  private arrowTo(dx: number, dz: number) {
+    const y = this.viewYaw;
+    const fwd = dx * Math.sin(y) + dz * Math.cos(y);
+    const right = dx * Math.cos(y) - dz * Math.sin(y);
+    const i = ((Math.round(Math.atan2(right, fwd) / (Math.PI / 4)) % 8) + 8) % 8;
+    return '↑↗→↘↓↙←↖'[i];
   }
 
   private renderOrders(snap: WorldSnapshot, me: CourierState) {
@@ -149,10 +173,10 @@ export class RoundUi {
     const last = m.round >= m.rounds;
     const others = snap.couriers.filter((c) => c !== me).map((c) => `${c.role === 'police' ? '👮' : '🛵'} ${c.name} ${c.score} 分`).join('　');
     const total = m.scores.reduce((s, x) => s + x.score, 0);
-    $('res-match').innerHTML = `第 ${m.round} / ${m.rounds} 局（${me.role === 'police' ? '警察' : '送貨員'}）` +
+    $('res-match').innerHTML = (m.rounds > 1 ? `第 ${m.round} / ${m.rounds} 局` : '試玩') + `（${me.role === 'police' ? '警察' : '送貨員'}）` +
       (others ? `<br><small>${others}</small>` : '') +
-      (last ? `<br><b>總分 ${total} 分</b>（${m.scores.map((x) => `${x.role === 'police' ? '警察' : '送貨'} ${x.score}`).join(' + ')}）` : '');
-    $('results-btn').textContent = last ? '再玩一場（Enter）' : `下一局：${m.nextLabel}（Enter）`;
+      (last && m.rounds > 1 ? `<br><b>總分 ${total} 分</b>（${m.scores.map((x) => `${x.role === 'police' ? '警察' : '送貨'} ${x.score}`).join(' + ')}）` : '');
+    $('results-btn').textContent = last ? '同角色再玩一局（Enter）' : `下一局：${m.nextLabel}（Enter）`;
     if (me.role === 'police') {
       $('res-stats').innerHTML = [
         ['開出罰單', `${st.tickets} 件`],
@@ -215,7 +239,9 @@ export class RoundUi {
           break;
         case 'reported':
           if (e.courierId === meId) this.toast(`📱 你被檢舉了！（${VIOLATIONS[e.case.type].name}）${e.case.flagrant ? '被警察當場看到！' : ''}`, 'urgent');
-          else if (amPolice) this.toast(`📞 報案：${nameOf(e.courierId)} ${VIOLATIONS[e.case.type].name}${e.case.flagrant ? '（現行犯）' : ''}`, 'pick');
+          // 警察：只在「有新的人被通緝」時提示，同一個人再被報案不洗版
+          else if (amPolice && (e.case.flagrant || (snap?.cases.filter((k) => k.offenderId === e.courierId).length ?? 0) <= 1))
+            this.toast(`📞 ${nameOf(e.courierId)} 被報案：${VIOLATIONS[e.case.type].name}${e.case.flagrant ? '（現行犯，就在你眼前！）' : ''}`, 'pick');
           break;
         case 'ticketed':
           if (e.courierId === meId) this.toast(`🚔 被開罰單！<span class="big-pts">−${e.fine}</span>${e.seized ? ' 貨物被扣押' : ''}`, 'urgent');

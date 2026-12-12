@@ -9,7 +9,7 @@ import { Enforcement, type Case, type EnforcementEvent, type TowJob } from './En
 import { RoadNav } from './RoadNav';
 import { BotBrain, PoliceBrain } from './AiBrains';
 import { collideVehicles } from './VehicleCollision';
-import { alertLevelFor, alertSpeedMul, alertTicketHoldSec } from './Alert';
+import { alertLevelFor, alertSpeedMul, alertTicketRange } from './Alert';
 
 export type Phase = 'intro' | 'countdown' | 'playing' | 'results';
 
@@ -310,35 +310,30 @@ export class World {
 
   /** 警察：附近有沒有可以開單的送貨員 */
   private findTicket(c: CourierState): Interaction | null {
-    const pc = CONFIG.police;
-    const keeping = c.interact.kind === 'ticket' && c.interact.progress > 0;
-    const t = this.enf.ticketTarget(c, this.couriers, keeping ? pc.ticketBreakRange : pc.ticketRange);
+    const t = this.enf.ticketTarget(c, this.couriers, alertTicketRange(this.enf.alertLevel));
     if (!t) return null;
-    if (t.mode === 'walk' && c.mode !== 'walk') return { kind: 'ticketNeedWalk', target: t };
+    // 不管對方騎車或走路，警察都要下車才能開單
+    if (c.mode !== 'walk') return { kind: 'ticketNeedWalk', target: t };
     return { kind: 'ticket', target: t, cases: this.enf.pendingFor(t.id).length };
   }
 
-  private stepPoliceInteraction(c: CourierState, input: PlayerInput, dt: number) {
+  private stepPoliceInteraction(c: CourierState, input: PlayerInput, _dt: number) {
     const it = c.interact;
+    it.kind = null;
+    it.progress = 0;
     const busy = c.mode === 'mounting' || c.mode === 'dismounting';
     const f = busy ? null : this.findTicket(c);
-    if (!f || f.kind !== 'ticket' || !input.interactHeld || (it.kind === 'ticket' && it.targetId !== f.target.id)) {
-      it.kind = null;
-      it.progress = 0;
-      if (input.interactHeld && f?.kind === 'ticketNeedWalk' && c.noticeTimer <= 0) setNotice(c, '對方在走路！要下車（按 F）才能開單');
-      if (!f || f.kind !== 'ticket' || !input.interactHeld) return;
+    if (!f || !input.interactHeld) return;
+    if (f.kind === 'ticketNeedWalk') {
+      if (c.noticeTimer <= 0) setNotice(c, '要先下車（按 F）才能開單');
+      return;
     }
-    it.kind = 'ticket';
-    it.targetId = f.target.id;
-    it.progress += dt / alertTicketHoldSec(this.enf.alertLevel);
-    if (it.progress >= 1) {
-      it.kind = null;
-      it.progress = 0;
-      this.enf.issueTicket(c, f.target, (orders) => {
-        if (orders.includes(this.urgent!)) this.urgent = null;
-        if (!f.target.ai) this.fillBoard(f.target);
-      });
-    }
+    if (f.kind !== 'ticket') return;
+    // 下車靠近按 E：立刻開單，不用讀進度
+    this.enf.issueTicket(c, f.target, (orders) => {
+      if (orders.includes(this.urgent!)) this.urgent = null;
+      if (!f.target.ai) this.fillBoard(f.target);
+    });
   }
 
   private nearPoint(c: CourierState, pid: number, extra = 0) {

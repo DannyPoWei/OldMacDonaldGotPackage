@@ -138,8 +138,13 @@ small { opacity: 0.75; }
 .tag.hand { background: #ffd166; color: #222; }
 .tag.bike { background: rgba(255,255,255,0.2); }
 #progress-fill.wait { background: #4fc3ff; }
-#start-police { display: block; margin: 10px auto 0; font-size: 14px; padding: 6px 18px; border: 1px solid #bbb; border-radius: 999px;
-  background: #fff; color: #444; cursor: pointer; }
+#start-police { margin-top: 10px; font-size: 22px; font-weight: 800; padding: 12px 30px; border: 0; border-radius: 999px;
+  background: #2f6fd6; color: #fff; cursor: pointer; box-shadow: 0 4px 0 #1d4a96; font-family: inherit; }
+#start-police:hover { filter: brightness(1.08); }
+.role-btns { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+.pick-role { margin: 14px 0 0; font-weight: 700; color: #444; }
+#menu-btn { display: block; margin: 10px auto 0; font-size: 14px; padding: 6px 18px; border: 1px solid #bbb; border-radius: 999px;
+  background: #fff; color: #444; cursor: pointer; font-family: inherit; }
 #res-match { margin: 8px 0; font-size: 14px; color: #444; }
 /* 警笛波紋：越近越明顯（照顧關掉聲音的玩家） */
 #siren-fx { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.15s;

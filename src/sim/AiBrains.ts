@@ -1,4 +1,4 @@
-import { alertAiDelaySec, alertAiSight } from './Alert';
+import { alertAiDelaySec, alertAiSight, alertTicketRange } from './Alert';
 import { CONFIG } from '../config/config';
 import type { Rng } from '../core/rng';
 import type { MapData } from '../map/MapData';
@@ -29,7 +29,6 @@ export class PoliceBrain {
 
   think(me: CourierState, all: CourierState[], enf: Enforcement, time: number, dt: number): PlayerInput {
     const d = this.driver;
-    const pc = CONFIG.police;
     const my = posOf(me);
     const couriers = all.filter((c) => c.role === 'courier');
     const wanted = couriers.filter((c) => c.protectedFor <= 0 && enf.cases.some((k) => k.offenderId === c.id));
@@ -49,10 +48,12 @@ export class PoliceBrain {
 
     // 步行中（下車去開單）
     if (me.mode === 'walk') {
-      const near = target && td < 15 ? target : null;
-      if (near && (near.mode === 'walk' || td < pc.ticketRange)) {
+      const range = alertTicketRange(enf.alertLevel);
+      const near = target && td < 18 ? target : null;
+      if (near && (near.mode !== 'ride' || Math.abs(near.bike.speed) < 3 || td < range)) {
         const inp = d.walk(me, posOf(near), 1.5);
-        inp.interactHeld = td <= pc.ticketRange;
+        inp.boost = td > 3;
+        inp.interactHeld = td <= range - 0.5;
         return inp;
       }
       // 回到警車上
@@ -68,8 +69,9 @@ export class PoliceBrain {
 
     if (target) {
       const tp = posOf(target);
-      // 對方下車走路：警察也要下車
-      if (target.mode === 'walk' && td < 9 && Math.abs(me.bike.speed) < 6) {
+      // 開單一定要下車：對方走路、摔車或停下來時，靠近就下車
+      const stopped = target.mode !== 'ride' || Math.abs(target.bike.speed) < 2.5;
+      if (stopped && td < 10 && Math.abs(me.bike.speed) < 6) {
         const inp = d.base(me);
         inp.moveY = -1;
         if (!me.pendingDismount) d.toggleCount++;
@@ -79,11 +81,8 @@ export class PoliceBrain {
       const inp = td < 35
         ? d.drive(me, time, dt, { runRedChance: 1, rnd: () => this.rng.next(), direct: tp })
         : this.routeDrive(me, tp, `t${target.id}`, time, dt);
-      if (td <= pc.ticketRange) {
-        inp.interactHeld = true;
-        // 貼著對方：對方停下來就跟著停
-        if (Math.abs(target.bike.speed) < 1 && target.mode === 'ride') inp.moveY = me.bike.speed > 0.5 ? -1 : 0;
-      }
+      // 快到了、對方停著：先減速準備下車
+      if (stopped && td < 16 && me.bike.speed > 5) inp.moveY = -1;
       return inp;
     }
 
@@ -162,6 +161,12 @@ export class BotBrain {
       me.z = me.bike.z;
       enf.payTow(me);
       this.parked = false;
+      // 簡化：電腦機車領車後直接回到最近的路口（不然會在拖吊場的空地裡亂撞）
+      if (!me.impounded) {
+        const n = this.nav.nodes[this.nav.nearestNode(me.bike.x, me.bike.z)];
+        me.bike.x = me.x = n.x + 3; me.bike.z = me.z = n.z + 3;
+        this.driver.clear();
+      }
     }
     if (me.mode === 'walk') {
       if (this.parked && time < this.parkUntil) return d.base(me);

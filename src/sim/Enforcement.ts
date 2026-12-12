@@ -260,7 +260,9 @@ export class Enforcement {
     // 違停被報案：拖吊車出發
     if ((type === 'illegalParking' || type === 'redLineParking') && !c.impounded && !this.tows.some((j) => j.courierId === c.id)) {
       const red = type === 'redLineParking';
-      const eta = red ? CONFIG.tow.redLineDelaySec : CONFIG.tow.normalDelaySec;
+      const surf = this.map.surfaceAt(c.bike.x, c.bike.z);
+      const onWalk = surf === Surface.Sidewalk || surf === Surface.Crosswalk;
+      const eta = red ? CONFIG.tow.redLineDelaySec : onWalk ? CONFIG.tow.sidewalkDelaySec : CONFIG.tow.normalDelaySec;
       this.tows.push({ id: this.nextId++, courierId: c.id, x: c.bike.x, z: c.bike.z, dispatchedAt: time, dueAt: time + eta, redLine: red });
       this.events.push({ type: 'towDispatched', courierId: c.id, eta });
     }

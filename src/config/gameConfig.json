@@ -257,15 +257,14 @@
     "repeatWindowSec": 10
   },
   "police": {
-    "_說明": "警車與取締",
-    "carMaxSpeed": 16.5,
+    "_說明": "警車與取締。開單：警察下車走到 ticketRange 公尺內按 E 立刻開單",
+    "carMaxSpeed": 18.5,
     "carAcceleration": 10,
     "carTurnRate": 2.0,
     "carRadius": 1.1,
     "sirenSpeedBonus": 0.2,
-    "ticketRange": 5,
-    "ticketBreakRange": 8,
-    "ticketHoldSec": 2,
+    "ticketRange": 6,
+    "walkSpeedMul": 1.3,
     "ticketFreezeSec": 3,
     "protectionSec": 20,
     "flagrantRange": 15,
@@ -299,19 +298,20 @@
     "hitRadius": 0.9
   },
   "alert": {
-    "_說明": "警戒等級：本局送貨員平均違規次數每滿 violationsPerLevel 次升一級（最高 maxLevel）。每一級：警車極速 +speedPerLevel、開單少按 ticketHoldReducePerLevel 秒、報案圈縮小 circleShrinkPerLevel、電腦警察出發延遲少 aiDelayReducePerLevel 秒、視野 +aiSightPerLevel 公尺",
+    "_說明": "警戒等級：本局送貨員平均違規次數每滿 violationsPerLevel 次升一級（最高 maxLevel）。每一級：警車極速 +speedPerLevel、開單距離 +ticketRangePerLevel 公尺、報案圈縮小 circleShrinkPerLevel、電腦警察出發延遲少 aiDelayReducePerLevel 秒、視野 +aiSightPerLevel 公尺",
     "violationsPerLevel": 3,
     "maxLevel": 5,
     "speedPerLevel": 0.06,
-    "ticketHoldReducePerLevel": 0.2,
+    "ticketRangePerLevel": 0.5,
     "circleShrinkPerLevel": 0.12,
     "aiDelayReducePerLevel": 0.4,
     "aiSightPerLevel": 8
   },
   "tow": {
     "_說明": "拖吊：違停被報案後拖吊車幾秒到；領車費用",
-    "redLineDelaySec": 10,
-    "normalDelaySec": 20,
+    "redLineDelaySec": 5,
+    "sidewalkDelaySec": 5,
+    "normalDelaySec": 8,
     "fee": 100,
     "yardRange": 4
   },

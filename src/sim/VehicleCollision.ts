@@ -95,6 +95,39 @@ export function collideVehicles(couriers: CourierState[], map: MapData): Vehicle
       }
     }
   }
+  // 警車對走路的人：人被推開（車不動）
+  const wr = CONFIG.walk.radius;
+  for (const car of bodies) {
+    if (!car.car) continue;
+    const ck = car.c.bike;
+    for (const w of couriers) {
+      if (w.mode !== 'walk') continue;
+      if (Math.abs(w.x - ck.x) > 5 || Math.abs(w.z - ck.z) > 5) continue;
+      let moved = false;
+      for (let iter = 0; iter < 2; iter++) {
+        for (const cc of circles(car)) {
+          const dx = w.x - cc.x, dz = w.z - cc.z;
+          const d = Math.hypot(dx, dz);
+          const pen = cc.r + wr - d;
+          if (pen <= 0) continue;
+          const nx = d > 1e-4 ? dx / d : 1, nz = d > 1e-4 ? dz / d : 0;
+          w.x += nx * pen; w.z += nz * pen;
+          moved = true;
+          // 車子開過來撞到人：人晃一下、車子慢下來
+          const vn = (Math.sin(ck.heading) * nx + Math.cos(ck.heading) * nz) * ck.speed;
+          if (vn > 4 && w.bumped <= 0) {
+            w.bumped = 0.5;
+            hits.push({ a: car.c.id, b: w.id, impact: vn });
+          }
+          if (car.movable && vn > 0) ck.speed *= 0.9;
+        }
+      }
+      if (moved) {
+        const r = resolveCircle(map, w.x, w.z, wr);
+        w.x = r.x; w.z = r.z;
+      }
+    }
+  }
   // 被推開之後別卡進牆裡
   for (const b of bodies) {
     if (!b.movable || b.c.mode !== 'ride') continue;

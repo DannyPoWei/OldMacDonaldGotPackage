@@ -3,7 +3,8 @@ import { CONFIG } from '../config/config';
 import type { MapData } from '../map/MapData';
 import type { CourierState } from '../sim/Courier';
 import type { Order } from '../sim/Orders';
-import type { Case } from '../sim/Enforcement';
+import { lineOfSight, type Case } from '../sim/Enforcement';
+import { alertAiSight } from '../sim/Alert';
 import { VIOLATIONS } from '../sim/Violations';
 import { MeshBatcher, hex } from './MeshBatcher';
 
@@ -32,6 +33,25 @@ export function caseMarkers(cases: Case[], couriers: CourierState[], time: numbe
     });
   }
   return out;
+}
+
+/** 警察：看得到（視線內、距離內）的通緝犯，頭上直接標出來 */
+export function visibleWanted(me: CourierState, couriers: CourierState[], cases: Case[], alertLevel: number, map: MapData): CourierState[] {
+  const range = alertAiSight(alertLevel);
+  const mx = me.mode === 'ride' ? me.bike.x : me.x, mz = me.mode === 'ride' ? me.bike.z : me.z;
+  return couriers.filter((c) => {
+    if (c.role !== 'courier' || c.protectedFor > 0 || !cases.some((k) => k.offenderId === c.id)) return false;
+    const x = c.mode === 'ride' ? c.bike.x : c.x, z = c.mode === 'ride' ? c.bike.z : c.z;
+    return Math.hypot(x - mx, z - mz) < range && lineOfSight(map, mx, mz, x, z);
+  });
+}
+
+export function wantedMarkers(list: CourierState[], cases: Case[]): MarkerSpec[] {
+  return list.map((c) => {
+    const n = cases.filter((k) => k.offenderId === c.id).length;
+    const x = c.mode === 'ride' ? c.bike.x : c.x, z = c.mode === 'ride' ? c.bike.z : c.z;
+    return { key: `wanted${c.id}-${n}`, pointId: -100000 - list.indexOf(c), color: '#ff2d55', kind: 'dropoff', label: `🎯 通緝｜${c.name}（${n} 件）`, pos: { x, z }, ringRadius: 2.5 } as MarkerSpec;
+  });
 }
 
 /** 依照本機玩家的訂單，算出要在地圖上標示哪些點。每件貨的取貨點與送貨點同一個顏色。 */
@@ -194,6 +214,7 @@ export class MarkerView {
       mk.icon.rotation.y = time * 2;
       // 文字牌在畫面上大小固定：遠的放大、近的縮小
       const p = this.posOf(s);
+      if (s.pos) { mk.root.position.x = p.x; mk.root.position.z = p.z; }
       const dist = Math.hypot(p.x - camX, p.z - camZ);
       const sc = Math.min(4, Math.max(0.35, dist * 0.03));
       mk.label.scaling.setAll(sc);

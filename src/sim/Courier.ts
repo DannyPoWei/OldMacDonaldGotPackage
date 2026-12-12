@@ -422,7 +422,7 @@ function stepWalk(c: CourierState, input: PlayerInput, map: MapData, dt: number)
   let dz = fz * my + rz * mx;
   if (len > 1) { dx /= len; dz /= len; }
   const load = Math.max(0.3, 1 - CONFIG.cargo.walkSlowPerUnit * cargoWeight(handOrders(c)));
-  const target = wc.speed * load * (input.boost ? wc.sprintMultiplier : 1);
+  const target = wc.speed * load * (input.boost ? wc.sprintMultiplier : 1) * (c.role === 'police' ? CONFIG.police.walkSpeedMul : 1);
 
   const tvx = dx * target, tvz = dz * target;
   // 用 walkSpeed 與 heading 存速度

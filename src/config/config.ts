@@ -49,16 +49,16 @@ export interface GameConfig {
   };
   police: {
     carMaxSpeed: number; carAcceleration: number; carTurnRate: number; carRadius: number; sirenSpeedBonus: number;
-    ticketRange: number; ticketBreakRange: number; ticketHoldSec: number; ticketFreezeSec: number; protectionSec: number;
+    ticketRange: number; walkSpeedMul: number; ticketFreezeSec: number; protectionSec: number;
     flagrantRange: number; peacePointsPerSec: number; pointsPerCase: number; flagrantBonus: number; repeatBonus: number;
     overloadUnitPoints: number; sirenHearRange: number; aiSightRange: number; aiStartDelaySec: number;
   };
   pedestrians: { perBlock: Record<ZoneKind, number>; speed: [number, number]; hitSpeed: number; hitRadius: number };
   alert: {
-    violationsPerLevel: number; maxLevel: number; speedPerLevel: number; ticketHoldReducePerLevel: number;
+    violationsPerLevel: number; maxLevel: number; speedPerLevel: number; ticketRangePerLevel: number;
     circleShrinkPerLevel: number; aiDelayReducePerLevel: number; aiSightPerLevel: number;
   };
-  tow: { redLineDelaySec: number; normalDelaySec: number; fee: number; yardRange: number };
+  tow: { redLineDelaySec: number; sidewalkDelaySec: number; normalDelaySec: number; fee: number; yardRange: number };
   bots: { count: number; redLightRunChance: number; parkChance: number; parkSec: [number, number] };
   cargo: {
     tiers: { weight: number; base: number; name: string; examples: string[] }[];

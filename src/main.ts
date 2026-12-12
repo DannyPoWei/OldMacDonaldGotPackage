@@ -9,7 +9,7 @@ import { TrafficLightView } from './render/TrafficLightView';
 import { Character, CourierView } from './render/CourierView';
 import { hex } from './render/MeshBatcher';
 import { CameraRig } from './render/CameraRig';
-import { MarkerView, caseMarkers, markersFor } from './render/MarkerView';
+import { MarkerView, caseMarkers, markersFor, visibleWanted, wantedMarkers } from './render/MarkerView';
 import { PedestrianView } from './render/PedestrianView';
 import { TowTruckView } from './render/TowTruckView';
 import type { PlayerRole } from './sim/types';
@@ -75,7 +75,7 @@ function boot() {
   const sirenFx = document.getElementById('siren-fx')!;
   const keysEl = document.getElementById('keys')!;
   const KEYS_COURIER = '<b>WASD</b> 移動　<b>Shift</b> 衝刺　<b>E</b> 取貨／交貨（按住）　<b>F</b> 上下車　<b>H</b> 喇叭　<b>右鍵拖曳</b> 轉視角　<b>V</b> 轉到後方　<b>滾輪</b> 遠近　<b>+ / −</b> 小地圖　<b>Tab</b> 訂單板　<b>M</b> 全地圖　<b>Esc</b> 說明';
-  const KEYS_POLICE = '<b>WASD</b> 開車／走路　<b>H</b> 開關警笛　<b>E</b> 開罰單（按住）　<b>F</b> 上下車　<b>右鍵拖曳</b> 轉視角　<b>V</b> 轉到後方　<b>滾輪</b> 遠近　<b>+ / −</b> 小地圖　<b>Tab</b> 報案清單　<b>M</b> 全地圖　<b>Esc</b> 說明';
+  const KEYS_POLICE = '<b>WASD</b> 開車／走路　<b>H</b> 開關警笛　<b>E</b> 開罰單（下車後）　<b>F</b> 上下車　<b>右鍵拖曳</b> 轉視角　<b>V</b> 轉到後方　<b>滾輪</b> 遠近　<b>+ / −</b> 小地圖　<b>Tab</b> 報案清單　<b>M</b> 全地圖　<b>Esc</b> 說明';
   // 出來收貨的人（警衛或收件人）
   const recipient = new Character(scene, 'recipient', hex('#5b7bd5'));
   recipient.root.setEnabled(false);
@@ -138,12 +138,19 @@ function boot() {
     started = true;
     start.classList.add('hide');
     audio.start();
-    roles = policeFirst ? ['police', 'courier'] : ['courier', 'police'];
+    // 試玩階段：主選單選一個角色，只玩那個角色（正式版單人是送貨＋警察 2 局）
+    roles = policeFirst ? ['police'] : ['courier'];
     startRoundAt(0);
   };
   document.getElementById('start-btn')!.addEventListener('click', () => begin());
   document.getElementById('start-police')!.addEventListener('click', () => begin(true));
-  window.addEventListener('keydown', (e) => { if (!started && (e.code === 'Enter' || e.code === 'Space')) begin(); });
+  window.addEventListener('keydown', (e) => {
+    if (started) return;
+    if (e.code === 'Enter' || e.code === 'Space') begin();
+    if (e.code === 'KeyP') begin(true);
+  });
+  // 回主選單：重新載入頁面最單純（地圖用固定種子，很快）
+  document.getElementById('menu-btn')!.addEventListener('click', () => location.reload());
 
   let lastBump = 0;
   let lastCountdown = -1;
@@ -251,7 +258,12 @@ function boot() {
     } else recipient.root.setEnabled(false);
     rig.update(me, Math.min(frameDt, 0.1), input.consumeMouse());
     lights.update(snap.time);
-    const specs = snap.phase !== 'playing' ? [] : me.role === 'police' ? caseMarkers(snap.cases, snap.couriers, snap.time) : markersFor(me, snap.urgent, map);
+    const seen = snap.phase === 'playing' && me.role === 'police' ? visibleWanted(me, snap.couriers, snap.cases, snap.alertLevel, map) : [];
+    roundUi.visibleWanted = new Set(seen.map((c) => c.id));
+    roundUi.viewYaw = rig.yaw;
+    const specs = snap.phase !== 'playing' ? [] : me.role === 'police'
+      ? [...wantedMarkers(seen, snap.cases), ...caseMarkers(snap.cases.filter((k) => !roundUi.visibleWanted.has(k.offenderId)), snap.couriers, snap.time)]
+      : markersFor(me, snap.urgent, map);
     markers.update(specs, snap.time, rig.camera.position.x, rig.camera.position.z);
     const action = snap.phase === 'playing' ? world.findInteraction(me) : null;
     hud.update(me, snap.time, engine.getFps(), action, snap.phase === 'playing', snap.cases, snap.tows, snap.alertLevel);
