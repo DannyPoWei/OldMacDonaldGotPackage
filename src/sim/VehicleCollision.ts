@@ -1,7 +1,7 @@
 import { CONFIG } from '../config/config';
 import type { MapData } from '../map/MapData';
 import { resolveCircle } from './collision';
-import { crashCourier, vehicleOf, type CourierState } from './Courier';
+import { crashCourier, knockWalker, vehicleOf, type CourierState } from './Courier';
 
 /**
  * 車對車碰撞：警車、玩家機車、電腦機車、停著的機車互相擋住。
@@ -98,13 +98,14 @@ export function collideVehicles(couriers: CourierState[], map: MapData): Vehicle
       }
     }
   }
-  // 警車對走路的人：人被推開（車不動）
+  // 車（警車、騎著的機車）對走路的人：人被推開；車速夠快就把人撞飛
   const wr = CONFIG.walk.radius;
   for (const car of bodies) {
-    if (!car.car) continue;
+    if (!car.car && !car.movable) continue;
+    if (car.c.mode !== 'ride') continue;
     const ck = car.c.bike;
     for (const w of couriers) {
-      if (w.mode !== 'walk') continue;
+      if (w === car.c || w.mode !== 'walk' || w.knock) continue;
       if (Math.abs(w.x - ck.x) > 5 || Math.abs(w.z - ck.z) > 5) continue;
       let moved = false;
       for (let iter = 0; iter < 2; iter++) {
@@ -116,14 +117,21 @@ export function collideVehicles(couriers: CourierState[], map: MapData): Vehicle
           const nx = d > 1e-4 ? dx / d : 1, nz = d > 1e-4 ? dz / d : 0;
           w.x += nx * pen; w.z += nz * pen;
           moved = true;
-          // 車子開過來撞到人：人晃一下、車子慢下來
           const vn = (Math.sin(ck.heading) * nx + Math.cos(ck.heading) * nz) * ck.speed;
-          if (vn > 4 && w.bumped <= 0) {
-            w.bumped = 0.5;
+          if (vn > (car.car ? CONFIG.knock.carSpeed : CONFIG.knock.bikeSpeed)) {
+            // 撞飛：沿車子前進方向偏向被撞的那一側
+            const fx = Math.sin(ck.heading), fz = Math.cos(ck.heading);
+            const kx = fx * 0.7 + nx * 0.5, kz = fz * 0.7 + nz * 0.5;
+            const kl = Math.hypot(kx, kz) || 1;
+            knockWalker(w, kx / kl, kz / kl, Math.abs(ck.speed));
+            ck.speed *= car.car ? 0.85 : 0.6;
             hits.push({ a: car.c.id, b: w.id, impact: vn, aggressor: car.c.id });
+            break;
           }
-          if (car.movable && vn > 0) ck.speed *= 0.9;
+          if (vn > 2 && w.bumped <= 0) w.bumped = 0.5;
+          if (vn > 0) ck.speed *= 0.9;
         }
+        if (w.knock) break;
       }
       if (moved) {
         const r = resolveCircle(map, w.x, w.z, wr);

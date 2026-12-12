@@ -276,6 +276,7 @@ export class World {
       this.events.push(...this.rivalry.events.splice(0));
     }
     this.peds.step(dt);
+    this.pushWalkersFromPeds();
     this.traffic.step(dt, this.time, this.couriers, this.roundElapsed, this.isRushHour, canMove);
     this.events.push(...this.traffic.events.splice(0));
     if (canMove) {
@@ -320,6 +321,24 @@ export class World {
     if (input.reportCount !== c.lastReportCount) {
       c.lastReportCount = input.reportCount;
       this.reportRival(c);
+    }
+  }
+
+  /** 走路的玩家不能穿過路人：被路人擋住、推開 */
+  private pushWalkersFromPeds() {
+    const rr = CONFIG.walk.radius + 0.3;
+    for (const c of this.couriers) {
+      if (c.mode !== 'walk' || c.knock) continue;
+      for (const p of this.peds.list) {
+        if (p.state === 'flying' || p.state === 'down') continue;
+        const dx = c.x - p.x, dz = c.z - p.z;
+        if (Math.abs(dx) > rr || Math.abs(dz) > rr) continue;
+        const d = Math.hypot(dx, dz);
+        if (d >= rr) continue;
+        const nx = d > 1e-4 ? dx / d : 1, nz = d > 1e-4 ? dz / d : 0;
+        c.x += nx * (rr - d);
+        c.z += nz * (rr - d);
+      }
     }
   }
 

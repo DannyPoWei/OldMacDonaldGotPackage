@@ -136,6 +136,8 @@ export interface CourierState {
   spin: number;
   /** 被假包裹彈飛：暈眩的剩餘秒數 */
   stun: number;
+  /** 被車撞飛（走路時）：水平速度、往上速度、離地高度 */
+  knock: { vx: number; vz: number; vy: number; h: number } | null;
   /** 畫面提示（例如「太重了，背不動」）與剩餘顯示秒數 */
   notice: string;
   noticeTimer: number;
@@ -170,6 +172,7 @@ export function createCourier(id: string, name: string, color: string, x: number
     reportsLeft: CONFIG.rivalry.reportsPerRound,
     spin: 0,
     stun: 0,
+    knock: null,
   };
 }
 
@@ -278,15 +281,16 @@ export function stepCourier(c: CourierState, rawInput: PlayerInput, map: MapData
       break;
     }
     case 'walk':
-      stepWalk(c, input, map, dt);
+      if (c.knock) stepKnock(c, map, dt);
+      else stepWalk(c, input, map, dt);
       break;
     case 'crashed':
       stepCrash(c, map, dt);
       break;
   }
 
-  const targetY = map.groundHeightAt(c.x, c.z);
-  c.y += (targetY - c.y) * Math.min(1, dt * 15);
+  const targetY = map.groundHeightAt(c.x, c.z) + (c.knock ? c.knock.h : 0);
+  c.y = c.knock ? targetY : c.y + (targetY - c.y) * Math.min(1, dt * 15);
 
   c.stats.distance += Math.hypot(c.x - px, c.z - pz);
   stepViolations(c, map, dt, time);
@@ -294,6 +298,37 @@ export function stepCourier(c: CourierState, rawInput: PlayerInput, map: MapData
 
 export const handOrders = (c: CourierState) => c.cargo.filter((o) => c.hand.includes(o.id));
 export const bikeOrders = (c: CourierState) => c.cargo.filter((o) => !c.hand.includes(o.id));
+
+/**
+ * 走路的人被車撞飛：往 (nx, nz) 方向飛出去、落地滑一段，期間不能動。
+ * speed = 撞擊速度（m/s）。
+ */
+export function knockWalker(c: CourierState, nx: number, nz: number, speed: number) {
+  if (c.mode !== 'walk' || c.knock) return;
+  const h = Math.min(14, speed * 0.9);
+  c.knock = { vx: nx * h, vz: nz * h, vy: 2.5 + speed * 0.3, h: 0.01 };
+  c.stun = Math.max(c.stun, 1.4 + speed * 0.06);
+  c.walkSpeed = 0;
+  c.bumped = 0.6;
+}
+
+function stepKnock(c: CourierState, map: MapData, dt: number) {
+  const k = c.knock!;
+  c.x += k.vx * dt;
+  c.z += k.vz * dt;
+  const r = resolveCircle(map, c.x, c.z, CONFIG.walk.radius);
+  if (r.x !== c.x || r.z !== c.z) { k.vx *= -0.3; k.vz *= -0.3; }
+  c.x = r.x; c.z = r.z;
+  if (k.h > 0) {
+    k.h += k.vy * dt;
+    k.vy -= 22 * dt;
+    if (k.h <= 0) k.h = 0;
+  } else {
+    const f = Math.max(0, 1 - dt * 7);
+    k.vx *= f; k.vz *= f;
+  }
+  if (k.h <= 0 && Math.hypot(k.vx, k.vz) < 0.3) c.knock = null;
+}
 
 export function setNotice(c: CourierState, text: string, sec = 2.5) {
   c.notice = text;

@@ -442,6 +442,22 @@ export class CourierView {
       if (ch.root.parent) ch.root.parent = null;
       ch.root.position.set(s.x, s.y, s.z);
       ch.root.rotation.y = s.heading;
+      if (s.knock) {
+        // 被撞飛：在空中翻滾，落地後趴著滑
+        const k = s.knock;
+        ch.root.rotation.y = Math.atan2(-k.vx, -k.vz);
+        ch.root.rotation.x = k.h > 0 ? -time * 12 : -Math.PI / 2;
+        ch.root.position.y = s.y + (k.h > 0 ? 0.4 : 0.15);
+        ch.poseSprawl(time, 1);
+        this.shadowChar.isVisible = true;
+        this.shadowChar.position.set(s.x, s.y - k.h + 0.03, s.z);
+        this.syncCargo(s, false, time);
+        this.stars.setEnabled(true);
+        this.stars.position.set(s.x, s.y + 1.2, s.z);
+        this.stars.rotation.y = time * 6;
+        return;
+      }
+      ch.root.rotation.x = 0;
       const speed = s.mode === 'walk' ? s.walkSpeed : 2;
       this.walkPhase += speed * dt * 2.2;
       ch.poseWalk(this.walkPhase, clamp(speed / CONFIG.walk.speed, 0, 1.2), s.hand.length > 0);

@@ -3,7 +3,7 @@ import type { MapData, Road } from '../map/MapData';
 import type { Rng } from '../core/rng';
 import { angleDiff } from '../core/math';
 import { resolveCircle } from './collision';
-import { crashCourier, vehicleOf, type CourierState } from './Courier';
+import { crashCourier, knockWalker, vehicleOf, type CourierState } from './Courier';
 import type { RoadNav } from './RoadNav';
 import { lightStateAt } from './TrafficLights';
 
@@ -59,6 +59,11 @@ export interface Npc {
   ghostFor: number;
   /** 黃燈時已決定衝過去 */
   goYellow: boolean;
+  /** 被警車撞倒（機車）：倒地剩幾秒、倒向哪邊、滑行速度 */
+  down: number;
+  downSide: number;
+  slideX: number;
+  slideZ: number;
 }
 
 export interface Jam {
@@ -81,7 +86,8 @@ export interface Jam {
 export type TrafficEvent =
   | { type: 'jamStart'; jam: Jam }
   | { type: 'jamEnd'; jamId: number }
-  | { type: 'trafficHit'; courierId: string; kind: NpcKind; impact: number; crashed: boolean };
+  | { type: 'trafficHit'; courierId: string; kind: NpcKind; impact: number; crashed: boolean }
+  | { type: 'npcKnocked'; byId: string };
 
 const CAR_OFF = [-1.3, 0, 1.3];
 const CAR_R = 0.95;
@@ -240,7 +246,7 @@ export class Traffic {
     const n: Npc = {
       id: this.nextId++, kind, look: Math.floor(this.rng.next() * 6),
       x, z, heading: Math.atan2(le.d.x, le.d.z), speed: 0, pull: 0, temp,
-      from: a, to: b, road, pts: [], cum: [], s: 0, lightId: -1, endsAtNode: true, stuckFor: 0, ghostFor: 0, goYellow: false,
+      from: a, to: b, road, pts: [], cum: [], s: 0, lightId: -1, endsAtNode: true, stuckFor: 0, ghostFor: 0, goYellow: false, down: 0, downSide: 1, slideX: 0, slideZ: 0,
     };
     this.setPts(n, [{ x, z }, { x: le.ex, z: le.ez }]);
     this.setEdgeEnd(n);
@@ -285,7 +291,20 @@ export class Traffic {
     if (playing) this.stepJams(time, playTime, rush);
 
     const sirens = couriers.filter((c) => c.role === 'police' && c.mode === 'ride' && c.siren);
+    let respawn = 0;
     for (const n of this.npcs) {
+      if (n.down > 0) {
+        // 倒在地上滑一段，時間到就「牽車離開」（換到遠處重新出現）
+        n.down -= dt;
+        n.x += n.slideX * dt; n.z += n.slideZ * dt;
+        const f = Math.max(0, 1 - dt * 3);
+        n.slideX *= f; n.slideZ *= f;
+        const r = resolveCircle(this.map, n.x, n.z, 0.5);
+        n.x = r.x; n.z = r.z;
+        n.speed = 0;
+        if (n.down <= 0) { n.look = -1; if (!n.temp) respawn++; }
+        continue;
+      }
       const vmaxRoad = (n.road.speedLimitKmh / 3.6) * (n.kind === 'car' ? tc.carSpeedMul : tc.scooterSpeedMul);
       const jam = this.jamOn(n.from, n.to);
       let vt = jam ? (n.road.speedLimitKmh / 3.6) * tc.jamSpeedRatio : vmaxRoad;
@@ -354,6 +373,20 @@ export class Traffic {
     }
     // 塞車臨時加的車，到路口就消失（look = -1 做記號）
     if (this.npcs.some((n) => n.look < 0)) this.npcs = this.npcs.filter((n) => n.look >= 0);
+    for (let i = 0; i < respawn; i++) this.respawnFar(couriers);
+  }
+
+  /** 在離所有人 80 公尺以外的地方補一台機車 */
+  private respawnFar(couriers: CourierState[]) {
+    for (let tries = 0; tries < 30; tries++) {
+      const a = this.nav.randomNode(() => this.rng.next());
+      const es = this.nav.nodes[a].edges.filter((e) => e.legal);
+      if (!es.length) continue;
+      const e = es[Math.floor(this.rng.next() * es.length)];
+      const nd = this.nav.nodes[a];
+      if (couriers.some((c) => Math.hypot(c.x - nd.x, c.z - nd.z) < 80)) continue;
+      if (this.spawnOnEdge(a, e.to, e.road, 'scooter', this.rng.next(), false)) return;
+    }
   }
 
   private segIndex(n: Npc) {
@@ -498,12 +531,36 @@ export class Traffic {
           }
         }
         if (best <= 0) continue;
+        if (n.down > 0) {
+          // 倒地的機車：被推開
+          n.x -= nx * best; n.z -= nz * best;
+          continue;
+        }
+        if (walking && n.speed > CONFIG.knock.npcSpeed) {
+          knockWalker(c, nf.x * 0.7 + nx * 0.5, nf.z * 0.7 + nz * 0.5, n.speed);
+          n.speed *= 0.5;
+          this.events.push({ type: 'trafficHit', courierId: c.id, kind: n.kind, impact: n.speed, crashed: true });
+          continue;
+        }
         if (walking) {
           c.x += nx * best; c.z += nz * best;
           const r = resolveCircle(this.map, c.x, c.z, wr);
           c.x = r.x; c.z = r.z;
           if (n.speed > 2) n.speed *= 0.5;
           continue;
+        }
+        // 警車撞路上的機車：機車被撞飛倒地（警車不受影響）
+        if (car && n.kind === 'scooter') {
+          const vRel = (Math.sin(k.heading) * k.speed - nf.x * n.speed) * -nx + (Math.cos(k.heading) * k.speed - nf.z * n.speed) * -nz;
+          if (vRel > CONFIG.knock.npcScooterByPolice) {
+            n.down = 4;
+            n.downSide = (nf.x * nz - nf.z * nx) > 0 ? 1 : -1;
+            n.slideX = -nx * vRel * 0.9; n.slideZ = -nz * vRel * 0.9;
+            n.x -= nx * best; n.z -= nz * best;
+            k.speed *= 0.9;
+            this.events.push({ type: 'npcKnocked', byId: c.id });
+            continue;
+          }
         }
         k.x += nx * best; k.z += nz * best;
         const r = resolveCircle(this.map, k.x, k.z, vehicleOf(c).radius);

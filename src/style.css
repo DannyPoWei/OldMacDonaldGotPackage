@@ -4,7 +4,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ed1f5;
 #game { width: 100vw; height: 100vh; display: block; outline: none; touch-action: none; }
 
 #hud { position: fixed; inset: 0; pointer-events: none; }
-.panel { position: absolute; top: 14px; left: 14px; width: 300px; height: 232px; overflow: hidden; padding: 12px 14px;
+.panel { position: absolute; top: 14px; left: 14px; width: 310px; height: 300px; overflow: hidden; padding: 12px 14px;
   background: rgba(20, 24, 34, 0.62); border-radius: 14px; backdrop-filter: blur(4px);
   text-shadow: 0 1px 2px rgba(0,0,0,0.5); font-size: 14px; }
 .panel .row { margin: 4px 0; display: flex; align-items: center; gap: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 20px; }
@@ -23,7 +23,7 @@ small { opacity: 0.75; }
 .boost .bar { flex: 1; height: 8px; background: rgba(255,255,255,0.2); border-radius: 4px; overflow: hidden; }
 #hud-boost-fill { height: 100%; width: 100%; background: #4fc3ff; transition: width 0.1s; }
 #hud-boost-fill.active { background: #ff8a1c; }
-.panel .row.warn { color: #ffd166; font-weight: 700; display: block; white-space: normal; height: 40px; line-height: 20px; overflow: hidden; }
+.panel .row.warn { color: #ffd166; font-weight: 700; display: block; white-space: normal; height: 72px; line-height: 18px; font-size: 13px; overflow: hidden; }
 .alert-lv { color: #9ecbff; letter-spacing: 1px; }
 .alert-lv.lv3, .alert-lv.lv4 { color: #ffb347; }
 .alert-lv.lv5 { color: #ff5a4f; }

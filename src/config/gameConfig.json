@@ -282,15 +282,15 @@
   "pedestrians": {
     "_說明": "每個街廓的路人數（依區域），走路速度、被撞飛的門檻速度",
     "perBlock": {
-      "industrial": 3,
-      "river": 3,
-      "park": 4,
-      "residential": 6,
-      "center": 6,
-      "market": 9,
-      "school": 10,
-      "nightmarket": 14,
-      "temple": 12
+      "industrial": 4,
+      "river": 4,
+      "park": 6,
+      "residential": 9,
+      "center": 9,
+      "market": 14,
+      "school": 15,
+      "nightmarket": 21,
+      "temple": 18
     },
     "speed": [
       1.1,
@@ -313,7 +313,7 @@
     "_說明": "拖吊：違停被報案後拖吊車幾秒到；領車費用",
     "redLineDelaySec": 5,
     "sidewalkDelaySec": 5,
-    "normalDelaySec": 8,
+    "normalDelaySec": 5,
     "fee": 100,
     "yardRange": 4
   },
@@ -378,8 +378,8 @@
   },
   "traffic": {
     "_說明": "路上的 NPC 汽車、機車與塞車事件。速度倍率乘上道路速限；jamSpeedRatio = 塞車路段只剩速限的 10%",
-    "cars": 34,
-    "scooters": 26,
+    "cars": 50,
+    "scooters": 40,
     "carSpeedMul": 0.8,
     "scooterSpeedMul": 0.9,
     "accel": 2.6,
@@ -400,5 +400,12 @@
     "jamMinLength": 50,
     "jamQueueSpacing": 6.5,
     "laneSplitSpeed": 3.5
+  },
+  "knock": {
+    "_說明": "走路的人被車撞飛的門檻速度（m/s）：警車、機車、路上的汽車機車",
+    "carSpeed": 3,
+    "bikeSpeed": 4,
+    "npcSpeed": 3,
+    "npcScooterByPolice": 3
   }
 }

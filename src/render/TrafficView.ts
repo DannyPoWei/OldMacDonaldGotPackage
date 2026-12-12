@@ -99,8 +99,9 @@ export class TrafficView {
         p.cap = cap;
         p.mesh.thinInstanceSetBuffer('matrix', buf, 16, false);
       }
-      Quaternion.RotationYawPitchRollToRef(n.heading, 0, 0, this.tmpQ);
-      this.tmpP.set(n.x, groundAt(n.x, n.z), n.z);
+      const fall = n.down > 0 ? n.downSide * Math.min(1.45, (4 - n.down) * 8) : 0;
+      Quaternion.RotationYawPitchRollToRef(n.heading, 0, fall, this.tmpQ);
+      this.tmpP.set(n.x, groundAt(n.x, n.z) + (fall ? 0.3 : 0), n.z);
       Matrix.ComposeToRef(this.tmpS, this.tmpQ, this.tmpP, this.tmpM);
       this.tmpM.copyToArray(p.buf, p.count * 16);
       p.count++;

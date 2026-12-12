@@ -327,11 +327,21 @@ export class RoundUi {
           if (e.offenderId === meId) this.toast(`📸 ${nameOf(e.reporterId)}檢舉你${e.violation}！`, 'urgent');
           else if (amPolice) this.toast(`📞 ${nameOf(e.reporterId)}檢舉${nameOf(e.offenderId)}：${e.violation}`, 'pick');
           break;
+        case 'vehicleHit': {
+          const victim = e.a === meId ? e.b : e.b === meId ? e.a : null;
+          const meNow = snap?.couriers.find((c) => c.id === meId);
+          if (victim && meNow?.knock) this.toast(`💥 被${nameOf(victim)}撞飛了！`, 'urgent');
+          else if (victim && snap?.couriers.find((c) => c.id === victim)?.knock) this.toast(`💥 把${nameOf(victim)}撞飛了！`, 'deliver');
+          break;
+        }
+        case 'npcKnocked':
+          if (e.byId === meId) this.toast('🚓💥 把路上的機車撞倒了', 'muted');
+          break;
         case 'jamStart':
           this.toast(`${JAM_NAMES[e.jam.kind]}！${e.jam.place}附近塞車 ${Math.round(e.jam.endsAt - e.jam.startedAt)} 秒（小地圖紅色路段）`, amPolice ? 'muted' : 'pick');
           break;
         case 'trafficHit':
-          if (e.courierId === meId && e.crashed) this.toast(`💥 撞上路上的${e.kind === 'car' ? '汽車' : '機車'}，摔車了！`, 'urgent');
+          if (e.courierId === meId && e.crashed) this.toast(snap?.couriers.find((c) => c.id === meId)?.mode === 'ride' || snap?.couriers.find((c) => c.id === meId)?.mode === 'crashed' ? `💥 撞上路上的${e.kind === 'car' ? '汽車' : '機車'}，摔車了！` : `💥 被路上的${e.kind === 'car' ? '汽車' : '機車'}撞飛了！`, 'urgent');
           break;
         case 'rushHour':
           this.toast('🔥 尖峰時段！最後 60 秒送達分數 ×1.5，塞車路段變多', 'urgent');

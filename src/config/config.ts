@@ -66,6 +66,7 @@ export interface GameConfig {
     ramImpact: number; ramCooldownSec: number; reportRange: number; reportWindowSec: number; reportsPerRound: number;
     reportReward: number; droppedPickupRange: number;
   };
+  knock: { carSpeed: number; bikeSpeed: number; npcSpeed: number; npcScooterByPolice: number };
   traffic: {
     cars: number; scooters: number; carSpeedMul: number; scooterSpeedMul: number; accel: number; brake: number;
     carGap: number; scooterGap: number; lookAhead: number; turnSpeed: number; yieldRange: number; yieldPull: number; unstickSec: number;
