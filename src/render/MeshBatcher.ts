@@ -61,6 +61,18 @@ export class MeshBatcher {
     this.addVertexData(t, m, color);
   }
 
+  /** 圓錐（斗笠、遮陽傘）：底面直徑 diameter，尖端朝上 */
+  cone(x: number, y: number, z: number, diameter: number, height: number, color: Color3, tessellation = 10) {
+    const key = -tessellation;
+    let t = MeshBatcher.cylTemplates.get(key);
+    if (!t) {
+      t = VertexData.CreateCylinder({ diameterTop: 0, diameterBottom: 1, height: 1, tessellation });
+      MeshBatcher.cylTemplates.set(key, t);
+    }
+    const m = Matrix.Compose(new Vector3(diameter, height, diameter), Quaternion.Identity(), new Vector3(x, y, z));
+    this.addVertexData(t, m, color);
+  }
+
   sphere(x: number, y: number, z: number, sx: number, sy: number, sz: number, color: Color3) {
     const m = Matrix.Compose(new Vector3(sx, sy, sz), Quaternion.Identity(), new Vector3(x, y, z));
     this.addVertexData(MeshBatcher.sphereTemplate, m, color);

@@ -54,7 +54,14 @@ export class MapRenderer {
     this.buildTrees(b);
     this.buildScenery(b);
     this.buildTowYard(b);
+    const neon = new MeshBatcher();
+    this.buildStreetLife(b, neon);
     b.build('city', this.scene);
+    const nm = new StandardMaterial('neonMat', this.scene);
+    nm.disableLighting = true;
+    nm.emissiveColor = Color3.White();
+    neon.build('neon', this.scene, nm);
+    this.flushSigns();
     this.buildLandmarkSigns();
     const y = this.map.towYard;
     const cx = (y.rect.x0 + y.rect.x1) / 2;
@@ -458,6 +465,158 @@ export class MapRenderer {
       const d = rng.range(340, 400);
       const cx = Math.sin(ang) * d, cz = Math.cos(ang) * d;
       b.boxRect(cx - 20, cz - 15, cx + 20, cz + 15, 0, 0.05, field);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 台灣街景小物（第 6 階段）：便利商店、檳榔攤、小吃攤招牌、電線桿、郵筒
+  // 全部只是畫面，不影響碰撞
+  // ---------------------------------------------------------------------------
+  private signBatches = new Map<string, Mesh[]>();
+  private signMats = new Map<string, StandardMaterial>();
+
+  /** 共用材質的招牌：同一種字只做一張貼圖，最後合併成一個網格 */
+  private sharedSign(key: string, text: string, bg: string, fg: string, x: number, y: number, z: number, rotY: number, h = 1.2, border = '') {
+    let m = this.signMats.get(key);
+    const w = 128 * text.length + 64;
+    if (!m) {
+      const tex = new DynamicTexture(`ssign-${key}`, { width: w, height: 160 }, this.scene, true);
+      const ctx = tex.getContext() as CanvasRenderingContext2D;
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, 160);
+      if (border) { ctx.strokeStyle = border; ctx.lineWidth = 12; ctx.strokeRect(6, 6, w - 12, 148); }
+      ctx.font = 'bold 108px "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", sans-serif';
+      ctx.fillStyle = fg;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, w / 2, 86);
+      tex.update();
+      m = new StandardMaterial(`ssignMat-${key}`, this.scene);
+      m.diffuseTexture = tex;
+      m.emissiveColor = new Color3(0.55, 0.55, 0.55);
+      m.specularColor = Color3.Black();
+      this.signMats.set(key, m);
+    }
+    const plane = MeshBuilder.CreatePlane(`ssp-${key}`, { width: (w / 160) * h, height: h }, this.scene);
+    plane.position.set(x, y, z);
+    plane.rotation.y = rotY;
+    const list = this.signBatches.get(key) ?? [];
+    list.push(plane);
+    this.signBatches.set(key, list);
+  }
+
+  private flushSigns() {
+    for (const [key, list] of this.signBatches) {
+      const merged = Mesh.MergeMeshes(list, true, true);
+      if (!merged) continue;
+      merged.material = this.signMats.get(key)!;
+      merged.isPickable = false;
+      merged.freezeWorldMatrix();
+    }
+    this.signBatches.clear();
+  }
+
+  /** 立面正面：回傳沿立面的方向、朝外的法線、立面上的點 */
+  private facade(bd: Building) {
+    const r = bd.rect;
+    switch (bd.front) {
+      case 'n': return { len: rectW(r), at: (t: number, out: number) => ({ x: r.x0 + rectW(r) * t, z: r.z1 + out }), rot: 0 };
+      case 's': return { len: rectW(r), at: (t: number, out: number) => ({ x: r.x1 - rectW(r) * t, z: r.z0 - out }), rot: Math.PI };
+      case 'e': return { len: rectH(r), at: (t: number, out: number) => ({ x: r.x1 + out, z: r.z1 - rectH(r) * t }), rot: Math.PI / 2 };
+      default: return { len: rectH(r), at: (t: number, out: number) => ({ x: r.x0 - out, z: r.z0 + rectH(r) * t }), rot: -Math.PI / 2 };
+    }
+  }
+
+  /** 沿立面畫一條方塊帶（t0..t1、離牆 out、厚 depth） */
+  private facadeBand(b: MeshBatcher, bd: Building, t0: number, t1: number, y0: number, h: number, out: number, depth: number, col: Color3) {
+    const f = this.facade(bd);
+    const a = f.at(t0, out), c = f.at(t1, out + depth);
+    b.boxRect(Math.min(a.x, c.x), Math.min(a.z, c.z), Math.max(a.x, c.x), Math.max(a.z, c.z), y0, h, col);
+  }
+
+  private buildStreetLife(b: MeshBatcher, neon: MeshBatcher) {
+    const y0 = CONFIG.map.blockHeight;
+    const rng = new Rng(CONFIG.map.seed ^ 0x7a1);
+    const SNACKS = ['雞排', '珍奶', '滷味', '蚵仔煎', '臭豆腐', '剉冰', '鹽酥雞', '水煎包'];
+    let stores = 0;
+    for (const bd of this.map.buildings) {
+      const f = this.facade(bd);
+      // 便利商店（原創品牌「好鄰居」）：白色店面、大片亮玻璃、藍綠＋黃條紋
+      if ((bd.kind === 'shop' || bd.kind === 'tower') && f.len >= 9 && rng.chance(bd.zone === 'center' ? 0.22 : 0.14)) {
+        stores++;
+        this.facadeBand(b, bd, 0.05, 0.95, y0, 3.4, 0, 0.12, hex('#f7f7f2'));
+        this.facadeBand(neon, bd, 0.12, 0.88, y0 + 0.3, 2.0, 0.12, 0.03, hex('#d8f3ff'));
+        this.facadeBand(b, bd, 0.05, 0.95, y0 + 2.55, 0.22, 0.14, 0.06, hex('#14a8a0'));
+        this.facadeBand(b, bd, 0.05, 0.95, y0 + 2.77, 0.16, 0.14, 0.06, hex('#ffcf33'));
+        const p = f.at(0.5, 0.24);
+        this.sharedSign('cvs', '好鄰居', '#14a8a0', '#ffffff', p.x, y0 + 3.15, p.z, f.rot + Math.PI, 0.7);
+        continue;
+      }
+      // 檳榔攤：一樓小玻璃櫃 + 粉紅、綠色霓虹燈管
+      if ((bd.kind === 'house' || bd.kind === 'shop') && f.len >= 6 && bd.zone !== 'center' && rng.chance(0.1)) {
+        const t0 = 0.1, t1 = Math.min(0.9, t0 + 3.2 / f.len);
+        this.facadeBand(b, bd, t0, t1, y0, 1.1, 0, 1.0, hex('#8a6a4a'));
+        this.facadeBand(neon, bd, t0, t1, y0 + 1.1, 1.0, 0.2, 0.8, hex('#bfe9ff'));
+        this.facadeBand(neon, bd, t0, t1, y0 + 2.15, 0.08, 0, 1.05, hex('#ff3fa4'));
+        this.facadeBand(neon, bd, t0, t1, y0 + 2.3, 0.08, 0, 1.05, hex('#3dff7a'));
+        const p = f.at((t0 + t1) / 2, 1.07);
+        this.sharedSign('betel', '檳榔', '#ff3fa4', '#fff36b', p.x, y0 + 2.75, p.z, f.rot + Math.PI, 0.6);
+      }
+    }
+    void stores;
+    // 小吃攤：攤位上方紅白遮陽傘 + 品項招牌
+    for (const bd of this.map.buildings) {
+      if (bd.kind !== 'stall') continue;
+      const r = bd.rect;
+      const cx = rectCx(r), cz = rectCz(r);
+      const top = y0 + bd.height + 0.25;
+      if (rng.chance(0.5)) {
+        b.cylinder(cx, top + 0.6, cz, 0.08, 1.2, hex('#dddddd'), 5);
+        b.cone(cx, top + 1.45, cz, Math.min(rectW(r), rectH(r)) + 1.2, 0.7, hex(rng.pick(['#e63946', '#ffffff', '#2a9d8f', '#f4a261'])), 8);
+      }
+      const name = SNACKS[Math.floor(rng.next() * SNACKS.length)];
+      const f = this.facade(bd);
+      const p = f.at(0.5, 0.35);
+      this.sharedSign(`snack-${name}`, name, '#fff3c4', '#c0392b', p.x, y0 + bd.height - 0.35, p.z, f.rot + Math.PI, 0.55, '#c0392b');
+      // 夜市燈泡串
+      if (bd.zone === 'nightmarket') for (let i = 0; i < 4; i++) {
+        const q = f.at(0.15 + i * 0.23, 0.6);
+        neon.sphere(q.x, y0 + bd.height - 0.05, q.z, 0.16, 0.16, 0.16, hex(i % 2 ? '#ffd23f' : '#ff7a59'));
+      }
+    }
+    // 電線桿（住宅、市場、廟口、學校區）與郵筒
+    const pole = hex('#9a9a92'), wire = hex('#2b2b2b');
+    for (const blk of this.map.blocks) {
+      if (blk.zone === 'center' || blk.zone === 'industrial' || blk.special) continue;
+      const r = blk.rect;
+      const inset0 = 0.55;
+      const sides: [number, number, number, number][] = [
+        [r.x0 + 4, r.z0 + inset0, r.x1 - 4, r.z0 + inset0],
+        [r.x0 + 4, r.z1 - inset0, r.x1 - 4, r.z1 - inset0],
+      ];
+      for (const [ax, az, bx, bz] of sides) {
+        const len = Math.hypot(bx - ax, bz - az);
+        const n = Math.max(1, Math.round(len / 26));
+        let prev: { x: number; z: number } | null = null;
+        for (let i = 0; i <= n; i++) {
+          const x = ax + ((bx - ax) * i) / n, z = az + ((bz - az) * i) / n;
+          b.cylinder(x, y0 + 3.8, z, 0.24, 7.6, pole, 6);
+          b.box(x, y0 + 7.0, z, 1.4, 0.12, 0.12, pole);
+          if (rng.chance(0.3)) b.cylinder(x + 0.35, y0 + 6.3, z, 0.4, 0.6, hex('#6f7a6a'), 6); // 變壓器
+          if (prev) {
+            for (const dy of [6.95, 7.15]) b.boxRect(prev.x, z - 0.02, x, z + 0.02, y0 + dy - 0.01, 0.02, wire);
+          }
+          prev = { x, z };
+        }
+      }
+      // 郵筒：紅色（限時）+ 綠色（普通），每個街廓一組
+      if (rng.chance(0.5)) {
+        const x = r.x0 + 6 + rng.next() * Math.max(1, rectW(r) - 12), z = r.z0 + 0.9;
+        b.boxRect(x - 0.25, z - 0.2, x + 0.25, z + 0.2, y0, 1.0, hex('#d62828'));
+        b.boxRect(x + 0.35, z - 0.2, x + 0.85, z + 0.2, y0, 1.0, hex('#2a9d4a'));
+        b.box(x, y0 + 1.05, z, 0.56, 0.12, 0.46, hex('#b51f1f'));
+        b.box(x + 0.6, y0 + 1.05, z, 0.56, 0.12, 0.46, hex('#1f7a39'));
+      }
     }
   }
 

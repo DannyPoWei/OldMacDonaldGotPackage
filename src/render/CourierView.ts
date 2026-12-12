@@ -24,39 +24,90 @@ export class Character {
   private armR: TransformNode;
   private body: TransformNode;
 
-  constructor(scene: Scene, id: string, color: Color3) {
+  constructor(scene: Scene, id: string, color: Color3, look: 'courier' | 'police' | 'civilian' = 'courier') {
     this.root = new TransformNode(`char-${id}`, scene);
     this.body = new TransformNode(`charBody-${id}`, scene);
     this.body.parent = this.root;
     const shirt = mat(scene, `shirt-${id}`, color);
-    const pants = mat(scene, `pants-${id}`, hex('#3d4a5c'));
+    const pants = mat(scene, `pants-${id}`, hex(look === 'police' ? '#1c2c4c' : '#3d4a5c'));
     const skin = mat(scene, `skin-${id}`, hex('#f5c9a0'));
-    const helmet = mat(scene, `helmet-${id}`, color.scale(1.1));
     const dark = mat(scene, `dark-${id}`, hex('#222222'));
+    const white = mat(scene, `white-${id}`, hex('#ffffff'), 0.2);
+    const blush = mat(scene, `blush-${id}`, hex('#ff8a8a'));
+    const reflect = mat(scene, `reflect-${id}`, hex(look === 'police' ? '#c8f03c' : '#fff27a'), 0.35);
 
     const torso = MeshBuilder.CreateCylinder(`torso-${id}`, { height: 0.55, diameterTop: 0.42, diameterBottom: 0.5, tessellation: 8 }, scene);
     torso.material = shirt;
     torso.parent = this.body;
     torso.position.y = 0.75;
+    if (look !== 'civilian') {
+      // 反光條：送貨員是黃色、警察是螢光綠背心
+      const band = MeshBuilder.CreateCylinder(`band-${id}`, { height: look === 'police' ? 0.3 : 0.08, diameterTop: 0.47, diameterBottom: 0.5, tessellation: 8 }, scene);
+      band.material = reflect;
+      band.parent = this.body;
+      band.position.y = look === 'police' ? 0.74 : 0.82;
+    }
 
-    const head = MeshBuilder.CreateSphere(`head-${id}`, { diameter: 0.62, segments: 8 }, scene);
+    // 大頭：頭比身體大，卡通比例
+    const head = MeshBuilder.CreateSphere(`head-${id}`, { diameter: 0.7, segments: 10 }, scene);
     head.material = skin;
     head.parent = this.body;
-    head.position.y = 1.3;
-    const hel = MeshBuilder.CreateSphere(`helm-${id}`, { diameter: 0.7, segments: 8, slice: 0.55 }, scene);
-    hel.material = helmet;
-    hel.parent = head;
-    hel.position.y = 0.04;
-    const visor = MeshBuilder.CreateBox(`visor-${id}`, { width: 0.5, height: 0.06, depth: 0.2 }, scene);
-    visor.material = dark;
-    visor.parent = head;
-    visor.position.set(0, 0.12, 0.3);
-    for (const sx of [-0.12, 0.12]) {
-      const eye = MeshBuilder.CreateSphere(`eye-${id}-${sx}`, { diameter: 0.08, segments: 4 }, scene);
-      eye.material = dark;
-      eye.parent = head;
-      eye.position.set(sx, 0.0, 0.29);
+    head.position.y = 1.36;
+    if (look === 'courier') {
+      const helmet = mat(scene, `helmet-${id}`, color.scale(1.1));
+      const hel = MeshBuilder.CreateSphere(`helm-${id}`, { diameter: 0.8, segments: 10, slice: 0.55 }, scene);
+      hel.material = helmet;
+      hel.parent = head;
+      hel.position.y = 0.05;
+      const visor = MeshBuilder.CreateBox(`visor-${id}`, { width: 0.56, height: 0.07, depth: 0.22 }, scene);
+      visor.material = dark;
+      visor.parent = head;
+      visor.position.set(0, 0.16, 0.33);
+    } else if (look === 'police') {
+      // 警帽：深藍帽身 + 黃色帽帶 + 帽簷 + 警徽
+      const capM = mat(scene, `cap-${id}`, hex('#16264a'));
+      const cap = MeshBuilder.CreateCylinder(`cap-${id}`, { height: 0.24, diameterTop: 0.82, diameterBottom: 0.66, tessellation: 12 }, scene);
+      cap.material = capM;
+      cap.parent = head;
+      cap.position.y = 0.3;
+      const bandC = MeshBuilder.CreateCylinder(`capBand-${id}`, { height: 0.07, diameter: 0.68, tessellation: 12 }, scene);
+      bandC.material = mat(scene, `capBandM-${id}`, hex('#e8b923'), 0.2);
+      bandC.parent = head;
+      bandC.position.y = 0.2;
+      const brim = MeshBuilder.CreateBox(`brim-${id}`, { width: 0.5, height: 0.04, depth: 0.22 }, scene);
+      brim.material = dark;
+      brim.parent = head;
+      brim.position.set(0, 0.18, 0.36);
+      const badge = MeshBuilder.CreateSphere(`badge-${id}`, { diameter: 0.12, segments: 4 }, scene);
+      badge.material = bandC.material;
+      badge.parent = head;
+      badge.position.set(0, 0.32, 0.38);
+    } else {
+      const hair = MeshBuilder.CreateSphere(`hair-${id}`, { diameter: 0.74, segments: 8, slice: 0.5 }, scene);
+      hair.material = mat(scene, `hairM-${id}`, hex('#2b2118'));
+      hair.parent = head;
+      hair.position.set(0, 0.06, -0.03);
     }
+    // 臉：白眼睛黑眼珠、腮紅、小嘴巴
+    for (const sx of [-0.13, 0.13]) {
+      const eye = MeshBuilder.CreateSphere(`eye-${id}-${sx}`, { diameter: 0.13, segments: 6 }, scene);
+      eye.material = white;
+      eye.parent = head;
+      eye.position.set(sx, 0.02, 0.3);
+      const pupil = MeshBuilder.CreateSphere(`pupil-${id}-${sx}`, { diameter: 0.07, segments: 4 }, scene);
+      pupil.material = dark;
+      pupil.parent = head;
+      pupil.position.set(sx, 0.02, 0.36);
+      const ck = MeshBuilder.CreateSphere(`cheek-${id}-${sx}`, { diameter: 0.1, segments: 4 }, scene);
+      ck.material = blush;
+      ck.parent = head;
+      ck.scaling.y = 0.55;
+      ck.position.set(sx * 1.5, -0.1, 0.27);
+    }
+    const mouth = MeshBuilder.CreateBox(`mouth-${id}`, { width: 0.12, height: 0.03, depth: 0.03 }, scene);
+    mouth.material = dark;
+    mouth.parent = head;
+    mouth.position.set(0, -0.14, 0.33);
 
     const mkLimb = (name: string, x: number, y: number, len: number, w: number, m: StandardMaterial) => {
       const pivot = new TransformNode(`${name}-${id}`, scene);
@@ -277,7 +328,7 @@ export class CourierView {
     this.role = state.role;
     const police = state.role === 'police';
     const color = hex(police ? '#22407a' : state.color);
-    this.character = new Character(scene, state.id, color);
+    this.character = new Character(scene, state.id, color, police ? 'police' : 'courier');
     if (police) this.scooter = this.car = new PoliceCar(scene, state.id);
     else this.scooter = new Scooter(scene, state.id, hex(state.bike.color ?? state.color));
     this.bikeColor = state.bike.color ?? state.color;

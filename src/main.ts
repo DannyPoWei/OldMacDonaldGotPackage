@@ -22,6 +22,8 @@ import { Hud } from './ui/Hud';
 import { Minimap } from './ui/Minimap';
 import { RoundUi } from './ui/RoundUi';
 import { GameAudio } from './ui/Audio';
+import { FxLayer } from './ui/Fx';
+import { VIOLATIONS } from './sim/Violations';
 import { FixedStepper } from './core/GameLoop';
 import { angleDiff, lerp } from './core/math';
 import type { CourierState } from './sim/Courier';
@@ -84,7 +86,7 @@ function boot() {
   const KEYS_COURIER = '<b>WASD</b> 移動　<b>Shift</b> 衝刺　<b>E</b> 取貨／交貨（按住）　<b>F</b> 上下車／搶車　<b>Q</b> 道具　<b>R</b> 檢舉對手　<b>H</b> 喇叭　<b>右鍵拖曳</b> 轉視角　<b>V</b> 轉到後方　<b>滾輪</b> 遠近　<b>+ / −</b> 小地圖　<b>Tab</b> 訂單板　<b>M</b> 全地圖　<b>Esc</b> 說明';
   const KEYS_POLICE = '<b>WASD</b> 開車／走路　<b>H</b> 開關警笛　<b>E</b> 開罰單（下車後）　<b>F</b> 上下車　<b>右鍵拖曳</b> 轉視角　<b>V</b> 轉到後方　<b>滾輪</b> 遠近　<b>+ / −</b> 小地圖　<b>Tab</b> 報案清單　<b>M</b> 全地圖　<b>Esc</b> 說明';
   // 出來收貨的人（警衛或收件人）
-  const recipient = new Character(scene, 'recipient', hex('#5b7bd5'));
+  const recipient = new Character(scene, 'recipient', hex('#5b7bd5'), 'civilian');
   recipient.root.setEnabled(false);
   let recipientPhase = 0;
   const rig = new CameraRig(scene, map);
@@ -99,6 +101,29 @@ function boot() {
 
   const bigmapWrap = document.getElementById('bigmap-wrap')!;
   const help = document.getElementById('help')!;
+  const fx = new FxLayer();
+  // 音量與授權
+  const settingsEl = document.getElementById('settings')!;
+  const volKeys = ['master', 'music', 'sfx'] as const;
+  const syncVol = () => {
+    for (const k of volKeys) {
+      const v = Math.round(audio.settings[k] * 100);
+      (document.getElementById(`vol-${k}`) as HTMLInputElement).value = String(v);
+      document.getElementById(`vol-${k}-v`)!.textContent = String(v);
+    }
+  };
+  for (const k of volKeys) {
+    document.getElementById(`vol-${k}`)!.addEventListener('input', (e) => {
+      audio.setSettings({ [k]: Number((e.target as HTMLInputElement).value) / 100 });
+      syncVol();
+      if (k === 'sfx') audio.click();
+    });
+  }
+  const openSettings = () => { syncVol(); settingsEl.classList.add('show'); };
+  document.getElementById('settings-btn')!.addEventListener('click', openSettings);
+  document.getElementById('start-settings')!.addEventListener('click', () => { audio.start(); openSettings(); });
+  document.getElementById('settings-close')!.addEventListener('click', () => { settingsEl.classList.remove('show'); canvas.focus(); });
+  settingsEl.addEventListener('click', (e) => { if (e.target === settingsEl) { settingsEl.classList.remove('show'); canvas.focus(); } });
   const start = document.getElementById('start')!;
   let started = false;
 
@@ -146,7 +171,7 @@ function boot() {
     if (code === 'Equal' || code === 'NumpadAdd') minimap.zoom(0.8);
     if (code === 'Minus' || code === 'NumpadSubtract') minimap.zoom(1.25);
     if (code === 'Escape' || code === 'F1') help.classList.toggle('show');
-    if (code === 'KeyN') audio.muted = !audio.muted;
+    if (code === 'KeyN') audio.toggleMute();
     if (code === 'Enter' && started && net.latest().phase === 'results') restart();
   };
   help.addEventListener('click', () => help.classList.remove('show'));
@@ -291,6 +316,7 @@ function boot() {
   let shownRole = '';
   let lastCountdown = -1;
   let phase: Phase = 'intro';
+  let honkTimer = 5;
   engine.runRenderLoop(() => {
     const frameDt = engine.getDeltaTime() / 1000;
 
@@ -326,7 +352,70 @@ function boot() {
     // 事件 → 提示與音效
     const events = net.drainEvents();
     roundUi.handleEvents(events, myId, snap);
+    const posOf = (id: string) => {
+      const c = shown.find((x) => x.id === id);
+      if (!c) return null;
+      const r = c.mode === 'ride' || c.mode === 'crashed';
+      return { x: r ? c.bike.x : c.x, y: map.groundHeightAt(c.x, c.z) + 2.4, z: r ? c.bike.z : c.z };
+    };
+    const floatOn = (id: string, text: string, style: Parameters<typeof fx.floatAt>[4]) => {
+      const p = posOf(id);
+      if (p && Math.hypot(p.x - me.x, p.z - me.z) < 90) fx.floatAt(p.x, p.y, p.z, text, style);
+    };
+    const pedAt = (pedId: number) => snap.pedestrians.find((q) => q.id === pedId);
     for (const e of events) {
+      // ---- 漫畫文字特效 ----
+      switch (e.type) {
+        case 'reported':
+          if (e.courierId === myId) fx.shout('你被檢舉了！', 'bad', `${VIOLATIONS[e.case.type]?.name ?? '違規'}・警察知道你在哪了`);
+          break;
+        case 'witness': {
+          const q = e.courierId === myId ? pedAt(e.pedId) : undefined;
+          if (q) fx.floatAt(q.x, 2.6, q.z, '📱 拍到了！', 'bad', 1.2);
+          break;
+        }
+        case 'ticketed':
+          if (e.courierId === myId) fx.shout('嗶嗶！開單！', 'police', `罰 ${e.fine} 分${e.seized ? '・貨被扣押' : ''}`);
+          else if (e.policeId === myId) fx.shout('開單成功！', 'police', `${e.cases} 件・+${e.points} 分`);
+          else floatOn(e.courierId, '嗶嗶！開單！', 'police');
+          break;
+        case 'delivered':
+          if (e.courierId === myId) {
+            fx.shout('送達！', 'good', `+${e.points} 分${e.onTime ? '・準時' : ''}${e.rush ? '・尖峰 ×1.5' : ''}`);
+          }
+          break;
+        case 'crash':
+          floatOn(e.courierId, '碰！', 'boom');
+          if (e.courierId === myId) rig.kick(0.6);
+          break;
+        case 'hitPedestrian': {
+          const q = pedAt(e.pedId);
+          if (q && e.courierId === myId) fx.floatAt(q.x, 2.4, q.z, '哎唷！', 'bad');
+          break;
+        }
+        case 'slipped': floatOn(e.courierId, '滑～', 'info'); break;
+        case 'fakeTrap': floatOn(e.courierId, '轟！', 'boom'); if (e.courierId === myId) rig.kick(0.6); break;
+        case 'bikeStolen':
+          if (e.victimId === myId) fx.shout('我的車被搶了！', 'bad', '快去追，或騎他留下的車');
+          else if (e.thiefId === myId) fx.shout('搶到車了！', 'good');
+          break;
+        case 'cargoKnocked': if (e.courierId === myId) floatOn(e.courierId, `掉了 ${e.item}！`, 'bad'); break;
+        case 'towed': if (e.courierId === myId) fx.shout('機車被拖走了！', 'bad', '到西北角拖吊場付錢領車'); break;
+        case 'rushHour': fx.shout('尖峰時段！', 'good', '最後 60 秒・分數 ×1.5'); break;
+        case 'urgentSpawn': if (me.role === 'courier') fx.shout('急件！', 'bad', '分數 ×2・限時'); break;
+        case 'policeFoul': if (e.policeId === myId) fx.shout('撞到守法市民！', 'bad', `−${e.penalty} 分`); break;
+        case 'rivalReported':
+          if (e.offenderId === myId) fx.shout('被對手檢舉了！', 'bad', e.violation);
+          else if (e.reporterId === myId) floatOn(myId, '+30 檢舉成功', 'good');
+          break;
+        case 'vehicleHit': if ((e.a === myId || e.b === myId) && e.impact > 4) rig.kick(0.3); break;
+        case 'phase':
+          if (e.phase === 'playing') { fx.shout('開始！', 'good'); audio.startMusic(); }
+          if (e.phase === 'countdown') audio.startMusic();
+          if (e.phase === 'results') { fx.shout('時間到！', 'info'); audio.stopMusic(); fx.clear(); }
+          break;
+      }
+      if (e.type === 'itemUsed' && e.courierId === myId) audio.item();
       if (e.type === 'pickup' && e.courierId === myId) audio.pickup();
       if (e.type === 'delivered' && e.courierId === myId) audio.deliver();
       if (e.type === 'doorbell' && e.courierId === myId) audio.doorbell();
@@ -337,14 +426,16 @@ function boot() {
       if (e.type === 'alertUp') audio.urgent();
       if (e.type === 'reported' && e.courierId === myId) audio.reported();
       if (e.type === 'ticketed' && (e.courierId === myId || e.policeId === myId)) audio.whistle();
+      if (e.type === 'policeFoul' && e.policeId === myId) audio.fail();
       if (e.type === 'towDispatched' && e.courierId === myId) audio.urgent();
       if (e.type === 'towed' && e.courierId === myId) audio.fail();
       if (e.type === 'hitPedestrian' && e.courierId === myId) audio.ouch();
       if (e.type === 'itemGot' && e.courierId === myId) audio.pickup();
       if (e.type === 'trafficHit' && e.courierId === myId) audio.bump();
-      if ((e.type === 'slipped' || e.type === 'fakeTrap') && e.courierId === myId) audio.crash();
+      if (e.type === 'slipped' && e.courierId === myId) audio.slip();
+      if (e.type === 'fakeTrap' && e.courierId === myId) audio.crash();
       if (e.type === 'cargoKnocked' && e.courierId === myId) audio.fail();
-      if (e.type === 'bikeStolen' && (e.victimId === myId || e.thiefId === myId)) audio.urgent();
+      if (e.type === 'bikeStolen' && (e.victimId === myId || e.thiefId === myId)) audio.steal();
       if (e.type === 'rivalReported' && (e.offenderId === myId || e.reporterId === myId)) audio.reported();
       if (e.type === 'phase') {
         phase = e.phase;
@@ -433,7 +524,28 @@ function boot() {
     const onMap = shown.filter((c) => c === me);
     minimap.drawMini(me, onMap, snap.time, specs, snap.cases);
     if (bigmapWrap.classList.contains('show')) minimap.drawBig(me, onMap, snap.time, specs, snap.cases);
-    audio.update(me.mode === 'ride' && snap.phase === 'playing', Math.abs(me.bike.speed) / 15, me.bike.boosting, me.horn);
+    audio.update(me.mode === 'ride' && snap.phase === 'playing', Math.abs(me.bike.speed) / 15, me.bike.boosting, me.horn, snap.phase === 'playing');
+    // 音樂：最後一分鐘或警笛靠近時變緊張
+    audio.intensity = snap.phase === 'playing' && (snap.remaining < 60 || sirenVol > 0.3) ? 1 : 0;
+    // 塞車時遠方的喇叭聲
+    if (snap.phase === 'playing') {
+      honkTimer -= frameDt;
+      if (honkTimer <= 0) {
+        honkTimer = lui.inJam ? 0.6 + Math.random() * 1.6 : 6 + Math.random() * 10;
+        audio.distantHonk(Math.random() * 2 - 1);
+      }
+    }
+    // 文字特效跟著攝影機投影
+    const tm = scene.getTransformMatrix().m;
+    const W = canvas.clientWidth, H = canvas.clientHeight;
+    fx.update((x, y, z) => {
+      const w = x * tm[3] + y * tm[7] + z * tm[11] + tm[15];
+      if (w <= 0.1) return null;
+      const nx = (x * tm[0] + y * tm[4] + z * tm[8] + tm[12]) / w;
+      const ny = (x * tm[1] + y * tm[5] + z * tm[9] + tm[13]) / w;
+      if (Math.abs(nx) > 1.2 || Math.abs(ny) > 1.2) return null;
+      return { x: (nx + 1) / 2 * W, y: (1 - ny) / 2 * H };
+    });
 
     scene.render();
   });

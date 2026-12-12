@@ -24,6 +24,12 @@ export class CameraRig {
   private initialized = false;
   /** 右鍵拖曳剛結束多久內還算在拖（拖曳時每格 dx 不一定都有值） */
   private dragHold = 0;
+  /** 撞擊時鏡頭往下一頓（很短，不晃動） */
+  private jolt = 0;
+  private fovBoost = 0;
+
+  /** 撞車、爆炸：鏡頭頓一下（0..1） */
+  kick(amount: number) { this.jolt = Math.max(this.jolt, amount); }
 
   constructor(scene: Scene, private map: MapData) {
     this.camera = new TargetCamera('cam', new Vector3(0, 10, -10), scene);
@@ -125,6 +131,15 @@ export class CameraRig {
     this.target.addInPlace(tgt.subtract(this.target).scale(smoothFactor(14, dt)));
 
     this.camera.position.copyFrom(this.pos);
+    // 撞擊：鏡頭往下沉一下再回來（不左右晃，避免頭暈）
+    if (this.jolt > 0) {
+      this.camera.position.y -= this.jolt * 0.5;
+      this.jolt = Math.max(0, this.jolt - dt * 3);
+    }
     this.camera.setTarget(this.target);
+    // 衝刺：視野稍微變廣，速度感更強（平滑變化，不閃爍）
+    const boosting = riding && c.bike.boosting && c.mode === 'ride';
+    this.fovBoost += ((boosting ? 0.12 : 0) - this.fovBoost) * smoothFactor(4, dt);
+    this.camera.fov = cc.fov + this.fovBoost;
   }
 }

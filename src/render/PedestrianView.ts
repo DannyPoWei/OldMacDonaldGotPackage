@@ -18,19 +18,39 @@ export class PedestrianView {
   private phoneMat: StandardMaterial;
 
   constructor(private scene: Scene) {
+    // 8 種穿搭 × 頭飾（斗笠阿伯、棒球帽、小學生黃帽、遮陽帽阿姨……），大頭卡通比例
+    const HATS = ['none', 'douli', 'cap', 'school', 'none', 'visor', 'cap', 'none'] as const;
+    const dark = hex('#1d1d1f');
+    const white = hex('#ffffff');
     for (let i = 0; i < SHIRTS.length; i++) {
       const b = new MeshBatcher();
-      const shirt = hex(SHIRTS[i]);
-      const pants = hex(PANTS[i % PANTS.length]);
+      const hat = HATS[i];
+      const shirt = hat === 'school' ? hex('#f4f4f4') : hex(SHIRTS[i]);
+      const pants = hat === 'school' ? hex('#1f3a68') : hex(PANTS[i % PANTS.length]);
       const skin = hex(i % 3 === 0 ? '#e0ac80' : '#f5c9a0');
-      const hair = hex(HAIR[i % HAIR.length]);
-      b.box(-0.1, 0.35, 0, 0.16, 0.7, 0.2, pants);
-      b.box(0.1, 0.35, 0, 0.16, 0.7, 0.2, pants);
-      b.cylinder(0, 0.98, 0, 0.48, 0.62, shirt, 8);
-      b.box(-0.3, 0.95, 0, 0.12, 0.5, 0.14, shirt);
-      b.box(0.3, 0.95, 0, 0.12, 0.5, 0.14, shirt);
-      b.sphere(0, 1.52, 0, 0.46, 0.46, 0.46, skin);
-      b.sphere(0, 1.64, -0.03, 0.48, 0.28, 0.48, hair);
+      const hair = hex(hat === 'douli' ? '#cfcfcf' : HAIR[i % HAIR.length]);
+      const small = hat === 'school' ? 0.8 : 1; // 小學生比較矮
+      const k = small;
+      b.box(-0.1, 0.33 * k, 0, 0.16, 0.66 * k, 0.2, pants);
+      b.box(0.1, 0.33 * k, 0, 0.16, 0.66 * k, 0.2, pants);
+      b.cylinder(0, 0.66 * k + 0.28, 0, 0.48, 0.56, shirt, 8);
+      b.box(-0.3, 0.66 * k + 0.26, 0, 0.12, 0.46, 0.14, shirt);
+      b.box(0.3, 0.66 * k + 0.26, 0, 0.12, 0.46, 0.14, shirt);
+      const hy = 0.66 * k + 0.86;
+      b.sphere(0, hy, 0, 0.58, 0.58, 0.58, skin);
+      b.sphere(0, hy + 0.12, -0.04, 0.6, 0.36, 0.6, hair);
+      // 臉
+      for (const sx of [-0.1, 0.1]) {
+        b.sphere(sx, hy + 0.02, 0.24, 0.1, 0.1, 0.06, white);
+        b.sphere(sx, hy + 0.02, 0.27, 0.05, 0.05, 0.04, dark);
+      }
+      b.box(0, hy - 0.12, 0.27, 0.1, 0.025, 0.02, dark);
+      switch (hat) {
+        case 'douli': b.cone(0, hy + 0.36, 0, 1.0, 0.32, hex('#e2c27a')); break;
+        case 'cap': b.sphere(0, hy + 0.2, 0, 0.62, 0.32, 0.62, hex(SHIRTS[(i + 3) % SHIRTS.length])); b.box(0, hy + 0.16, 0.3, 0.36, 0.04, 0.24, hex(SHIRTS[(i + 3) % SHIRTS.length])); break;
+        case 'school': b.sphere(0, hy + 0.2, 0, 0.62, 0.34, 0.62, hex('#ffd23f')); break;
+        case 'visor': b.box(0, hy + 0.16, 0.28, 0.5, 0.04, 0.3, hex('#ff6fb5')); b.cylinder(0, hy + 0.16, 0, 0.62, 0.06, hex('#ff6fb5'), 10); break;
+      }
       const m = b.build(`pedSrc${i}`, scene);
       m.unfreezeWorldMatrix();
       m.position.y = -60;
