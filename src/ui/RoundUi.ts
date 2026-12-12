@@ -28,6 +28,8 @@ export class RoundUi {
   private results = $('results');
   private toasts = $('toasts');
   private lastOrdersHtml = '';
+  private scoreboard = $('scoreboard');
+  private lastBoardHtml = '';
   private shownResults = false;
   ordersVisible = true;
   /** 警察看得到的通緝犯（main 每幀更新） */
@@ -81,6 +83,7 @@ export class RoundUi {
       this.results.classList.remove('show');
     }
 
+    this.renderScoreboard(snap, me);
     this.orders.style.display = this.ordersVisible && snap.phase !== 'results' ? 'block' : 'none';
     if (this.ordersVisible) this.renderOrders(snap, me);
   }
@@ -116,6 +119,25 @@ export class RoundUi {
     if (html !== this.lastOrdersHtml) {
       this.orders.innerHTML = html;
       this.lastOrdersHtml = html;
+    }
+  }
+
+  /** 全玩家即時分數排行（含電腦） */
+  private renderScoreboard(snap: WorldSnapshot, me: CourierState) {
+    const show = snap.phase === 'playing' || snap.phase === 'countdown';
+    this.scoreboard.style.display = show ? 'block' : 'none';
+    if (!show) return;
+    const ranked = [...snap.couriers].sort((a, b) => b.score - a.score);
+    const medal = ['🥇', '🥈', '🥉', '4'];
+    let html = '<div class="sb-title">即時排行</div>';
+    ranked.forEach((c, i) => {
+      html += `<div class="sb-row${c.id === me.id ? ' me' : ''}"><span class="sb-rank">${medal[i] ?? i + 1}</span>` +
+        `<span class="sb-dot" style="background:${c.color}"></span><span class="sb-name">${c.role === 'police' ? '👮' : '🛵'} ${c.name}${c.ai ? ' <small>電腦</small>' : ''}</span>` +
+        `<span class="sb-score">${c.score}</span></div>`;
+    });
+    if (html !== this.lastBoardHtml) {
+      this.scoreboard.innerHTML = html;
+      this.lastBoardHtml = html;
     }
   }
 
