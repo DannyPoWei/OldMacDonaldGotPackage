@@ -6,6 +6,8 @@ export class InputManager {
   private toggleBikeCount = 0;
   private interactCount = 0;
   private hornCount = 0;
+  private itemCount = 0;
+  private reportCount = 0;
   private padPrev: boolean[] = [];
 
   /** 滑鼠拖曳累積量（給攝影機） */
@@ -25,6 +27,8 @@ export class InputManager {
       if (e.code === 'KeyF') this.toggleBikeCount++;
       if (e.code === 'KeyE') this.interactCount++;
       if (e.code === 'KeyH') this.hornCount++;
+      if (e.code === 'KeyQ') this.itemCount++;
+      if (e.code === 'KeyR') this.reportCount++;
       this.onKey?.(e.code);
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
@@ -94,6 +98,8 @@ export class InputManager {
       moveX, moveY, boost, horn,
       toggleBikeCount: this.toggleBikeCount,
       hornCount: this.hornCount,
+      itemCount: this.itemCount,
+      reportCount: this.reportCount,
       interactCount: this.interactCount,
       interactHeld,
       cameraYaw,

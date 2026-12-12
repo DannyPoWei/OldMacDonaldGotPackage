@@ -12,7 +12,8 @@ import { CameraRig } from './render/CameraRig';
 import { MarkerView, caseMarkers, markersFor, visibleWanted, wantedMarkers } from './render/MarkerView';
 import { PedestrianView } from './render/PedestrianView';
 import { TowTruckView } from './render/TowTruckView';
-import type { PlayerRole } from './sim/types';
+import { ItemView } from './render/ItemView';
+import type { Difficulty, PlayerRole } from './sim/types';
 import { Hud } from './ui/Hud';
 import { Minimap } from './ui/Minimap';
 import { RoundUi } from './ui/RoundUi';
@@ -72,9 +73,10 @@ function boot() {
   const views = new Map<string, CourierView>();
   const pedView = new PedestrianView(scene);
   const towView = new TowTruckView(scene);
+  const itemView = new ItemView(scene);
   const sirenFx = document.getElementById('siren-fx')!;
   const keysEl = document.getElementById('keys')!;
-  const KEYS_COURIER = '<b>WASD</b> 移動　<b>Shift</b> 衝刺　<b>E</b> 取貨／交貨（按住）　<b>F</b> 上下車　<b>H</b> 喇叭　<b>右鍵拖曳</b> 轉視角　<b>V</b> 轉到後方　<b>滾輪</b> 遠近　<b>+ / −</b> 小地圖　<b>Tab</b> 訂單板　<b>M</b> 全地圖　<b>Esc</b> 說明';
+  const KEYS_COURIER = '<b>WASD</b> 移動　<b>Shift</b> 衝刺　<b>E</b> 取貨／交貨（按住）　<b>F</b> 上下車／搶車　<b>Q</b> 道具　<b>R</b> 檢舉對手　<b>H</b> 喇叭　<b>右鍵拖曳</b> 轉視角　<b>V</b> 轉到後方　<b>滾輪</b> 遠近　<b>+ / −</b> 小地圖　<b>Tab</b> 訂單板　<b>M</b> 全地圖　<b>Esc</b> 說明';
   const KEYS_POLICE = '<b>WASD</b> 開車／走路　<b>H</b> 開關警笛　<b>E</b> 開罰單（下車後）　<b>F</b> 上下車　<b>右鍵拖曳</b> 轉視角　<b>V</b> 轉到後方　<b>滾輪</b> 遠近　<b>+ / −</b> 小地圖　<b>Tab</b> 報案清單　<b>M</b> 全地圖　<b>Esc</b> 說明';
   // 出來收貨的人（警衛或收件人）
   const recipient = new Character(scene, 'recipient', hex('#5b7bd5'));
@@ -98,6 +100,13 @@ function boot() {
   // 單人模式一場 2 局：一局送貨、一局當警察
   let roles: PlayerRole[] = ['courier', 'police'];
   let roundIdx = 0;
+  let difficulty: Difficulty = 'medium';
+  const diffBtns = [...document.querySelectorAll<HTMLButtonElement>('.diff-btn')];
+  const setDifficulty = (d: Difficulty) => {
+    difficulty = d;
+    for (const b of diffBtns) b.classList.toggle('on', b.dataset.diff === d);
+  };
+  for (const b of diffBtns) b.addEventListener('click', () => setDifficulty(b.dataset.diff as Difficulty));
   const roleLabel = (r: PlayerRole) => (r === 'police' ? '換你當警察' : '換你送貨');
   const startRoundAt = (i: number) => {
     roundIdx = i;
@@ -105,7 +114,7 @@ function boot() {
     roundUi.match.rounds = roles.length;
     roundUi.match.nextLabel = i + 1 < roles.length ? roleLabel(roles[i + 1]) : '';
     if (i === 0) roundUi.match.scores = [];
-    net.startRound(roles[i]);
+    net.startRound(roles[i], difficulty);
     keysEl.innerHTML = roles[i] === 'police' ? KEYS_POLICE : KEYS_COURIER;
     rig.snapBehind = true;
     canvas.focus();
@@ -148,6 +157,8 @@ function boot() {
     if (started) return;
     if (e.code === 'Enter' || e.code === 'Space') begin();
     if (e.code === 'KeyP') begin(true);
+    if (e.code === 'Digit1') setDifficulty('medium');
+    if (e.code === 'Digit2') setDifficulty('high');
   });
   // 回主選單：重新載入頁面最單純（地圖用固定種子，很快）
   document.getElementById('menu-btn')!.addEventListener('click', () => location.reload());
@@ -190,6 +201,11 @@ function boot() {
       if (e.type === 'towDispatched' && e.courierId === LOCAL_ID) audio.urgent();
       if (e.type === 'towed' && e.courierId === LOCAL_ID) audio.fail();
       if (e.type === 'hitPedestrian' && e.courierId === LOCAL_ID) audio.ouch();
+      if (e.type === 'itemGot' && e.courierId === LOCAL_ID) audio.pickup();
+      if ((e.type === 'slipped' || e.type === 'fakeTrap') && e.courierId === LOCAL_ID) audio.crash();
+      if (e.type === 'cargoKnocked' && e.courierId === LOCAL_ID) audio.fail();
+      if (e.type === 'bikeStolen' && (e.victimId === LOCAL_ID || e.thiefId === LOCAL_ID)) audio.urgent();
+      if (e.type === 'rivalReported' && (e.offenderId === LOCAL_ID || e.reporterId === LOCAL_ID)) audio.reported();
       if (e.type === 'phase') {
         phase = e.phase;
         // 一局結束：記下分數（結算畫面要加總）
@@ -216,6 +232,7 @@ function boot() {
     }
     pedView.update(snap.pedestrians, snap.time);
     towView.update(snap.tows, snap.couriers, snap.time);
+    itemView.update(snap.boxes, snap.bananas, snap.dropped, snap.time, (x, z) => map.groundHeightAt(x, z));
 
     // 警笛：送貨員聽得到 150 公尺內開著警笛的警車（越近越大聲，左右聲道表示方向），畫面邊緣也會有波紋
     let sirenVol = 0, sirenPan = 0;
@@ -263,10 +280,11 @@ function boot() {
     roundUi.viewYaw = rig.yaw;
     const specs = snap.phase !== 'playing' ? [] : me.role === 'police'
       ? [...wantedMarkers(seen, snap.cases), ...caseMarkers(snap.cases.filter((k) => !roundUi.visibleWanted.has(k.offenderId)), snap.couriers, snap.time)]
-      : markersFor(me, snap.urgent, map);
+      : markersFor(me, snap.urgent, map, snap.dropped);
     markers.update(specs, snap.time, rig.camera.position.x, rig.camera.position.z);
     const action = snap.phase === 'playing' ? world.findInteraction(me) : null;
     hud.update(me, snap.time, engine.getFps(), action, snap.phase === 'playing', snap.cases, snap.tows, snap.alertLevel);
+    hud.updateRival(me, snap.phase === 'playing' && me.role === 'courier' ? world.stealableBikeNear(me) : null);
     roundUi.update(snap, me);
     // 小地圖：送貨員永遠看不到警察；警察也看不到送貨員（只看報案圈）
     const onMap = shown.filter((c) => c === me);

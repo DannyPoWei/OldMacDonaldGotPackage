@@ -5,6 +5,7 @@ import { cargoWeight, urgentLimitSec, type Order } from '../sim/Orders';
 import type { GameEvent, WorldSnapshot } from '../sim/World';
 import type { Case } from '../sim/Enforcement';
 import { VIOLATIONS } from '../sim/Violations';
+import { ITEM_NAMES } from '../sim/Rivalry';
 
 const $ = (id: string) => document.getElementById(id)!;
 const TIER_ICON = ['📨', '📦', '🧺', '🧊'];
@@ -65,7 +66,7 @@ export class RoundUi {
     this.introLine.textContent = `「${snap.introLine}」`;
     $('intro-rule').innerHTML = me.role === 'police'
       ? `<b>你是警察！</b>路人報案後小地圖會出現紅圈，追到被報案的送貨員，下車走到 6 公尺內按 E 開罰單｜沒有待處理案件時每秒 +2 分｜H 開關警笛`
-      : `<b>你是送貨員</b>｜到光柱按住 E 取貨，送到同色光柱下車按門鈴交貨｜違規被路人看到會報警，小心警察｜最後 60 秒分數 ×1.5`;
+      : `<b>你是送貨員</b>，跟另外 ${snap.couriers.filter((c) => c.role === 'courier').length - 1} 個送貨員比分數｜到光柱按住 E 取貨，送到同色光柱下車按門鈴交貨｜撿「？」箱拿道具按 Q 丟｜看到對手違規按 R 檢舉｜騎車撞對手會撞掉他的貨，對手下車時可以按 F 搶他的機車｜小心警察`;
     const cd = snap.phase === 'countdown' ? Math.ceil(CONFIG.round.countdownSec - snap.phaseTime) : 0;
     const showGo = snap.phase === 'playing' && snap.phaseTime < 1;
     this.countdown.textContent = cd > 0 ? String(cd) : showGo ? '開始！' : '';
@@ -171,10 +172,15 @@ export class RoundUi {
     $('res-score').textContent = String(me.score);
     const m = this.match;
     const last = m.round >= m.rounds;
-    const others = snap.couriers.filter((c) => c !== me).map((c) => `${c.role === 'police' ? '👮' : '🛵'} ${c.name} ${c.score} 分`).join('　');
+    const ranked = [...snap.couriers].sort((a, b) => b.score - a.score);
+    const medal = ['🥇', '🥈', '🥉', '4.'];
+    const others = '<table class="rank">' + ranked.map((c, i) =>
+      `<tr class="${c.id === me.id ? 'me' : ''}"><td>${medal[i] ?? `${i + 1}.`}</td><td><span class="o-dot" style="background:${c.color}"></span>${c.role === 'police' ? '👮' : '🛵'} ${c.name}</td>` +
+      `<td>${c.role === 'police' ? `罰單 ${c.stats.tickets}` : `送達 ${c.stats.delivered}`}</td><td><b>${c.score}</b> 分</td></tr>`).join('') + '</table>';
+    const myRank = ranked.findIndex((c) => c.id === me.id) + 1;
     const total = m.scores.reduce((s, x) => s + x.score, 0);
     $('res-match').innerHTML = (m.rounds > 1 ? `第 ${m.round} / ${m.rounds} 局` : '試玩') + `（${me.role === 'police' ? '警察' : '送貨員'}）` +
-      (others ? `<br><small>${others}</small>` : '') +
+      `　<b>第 ${myRank} 名</b>` + others +
       (last && m.rounds > 1 ? `<br><b>總分 ${total} 分</b>（${m.scores.map((x) => `${x.role === 'police' ? '警察' : '送貨'} ${x.score}`).join(' + ')}）` : '');
     $('results-btn').textContent = last ? '同角色再玩一局（Enter）' : `下一局：${m.nextLabel}（Enter）`;
     if (me.role === 'police') {
@@ -183,7 +189,7 @@ export class RoundUi {
         ['治安良好加分', `${st.peacePoints} 分`],
         ['開單加分', `${me.score - st.peacePoints} 分`],
         ['移動距離', `${(st.distance / 1000).toFixed(2)} 公里`],
-      ].map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
+      ].reduce((h, [k, v], i, a) => (i % 2 ? h : h + `<tr><td>${k}</td><td>${v}</td>${a[i + 1] ? `<td>${a[i + 1][0]}</td><td>${a[i + 1][1]}</td>` : ''}</tr>`), '');
       $('res-title').textContent = st.tickets >= 6 ? '📒 罰單收藏家' : st.tickets === 0 ? '🍩 摸魚警察' : st.peacePoints > 400 ? '🕊️ 和平使者' : '👮 認真執勤';
       this.results.classList.add('show');
       return;
@@ -200,7 +206,11 @@ export class RoundUi {
       ['違規／被檢舉', `${st.violations} 次 / ${st.reported} 次`],
       ['被開罰單', `${st.ticketed} 次（罰 ${st.finesPaid} 分）`],
       ['被拖吊', `${st.towed} 次`],
-    ].map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
+      ['搶機車／被搶', `${st.steals} 次 / ${st.stolenFrom} 次`],
+      ['撞掉對手的貨／自己掉貨', `${st.knocks} 件 / ${st.cargoLost} 件`],
+      ['檢舉對手成功', `${st.rivalReports} 次`],
+      ['用掉道具', `${st.itemsUsed} 個`],
+    ].reduce((h, [k, v], i, a) => (i % 2 ? h : h + `<tr><td>${k}</td><td>${v}</td>${a[i + 1] ? `<td>${a[i + 1][0]}</td><td>${a[i + 1][1]}</td>` : ''}</tr>`), '');
     $('res-title').textContent = this.title(me);
     this.results.classList.add('show');
   }
@@ -208,7 +218,11 @@ export class RoundUi {
   /** 搞笑稱號 */
   private title(me: CourierState): string {
     const s = me.stats;
+    if (s.steals >= 2) return '😈 偷車大盜';
+    if (s.stolenFrom >= 2) return '🥲 機車是大家的';
     if (s.ticketed >= 3) return '📒 罰單收藏家';
+    if (s.knocks >= 3) return '🎳 保齡球選手';
+    if (s.rivalReports >= 3) return '📸 正義魔人';
     if (s.towed >= 1) return '🚚 拖吊場 VIP';
     if (s.crashes >= 5) return '🤕 撞牆專家';
     if (s.delivered === 0) return '🛋️ 薪水小偷';
@@ -284,6 +298,33 @@ export class RoundUi {
           break;
         case 'urgentExpired':
           if (e.courierId === null) this.toast('急件沒人接，被別家搶走了…', 'muted');
+          break;
+        case 'cargoKnocked':
+          if (e.courierId === meId) this.toast(`💥 被${nameOf(e.byId)}撞掉了 ${e.item}！快撿回來`, 'urgent');
+          else if (e.byId === meId) this.toast(`🎳 撞掉${nameOf(e.courierId)}的 ${e.item}！`, 'deliver');
+          break;
+        case 'bikeStolen':
+          if (e.victimId === meId) this.toast(`😱 你的機車被${nameOf(e.thiefId)}搶走了！他的車留給你了（看小地圖上的 🛵）${e.dropped ? `，車上 ${e.dropped} 件貨掉在原地` : ''}`, 'urgent');
+          else if (e.thiefId === meId) this.toast(`😈 搶到${nameOf(e.victimId)}的機車！${e.dropped ? `他車上 ${e.dropped} 件貨掉在原地` : ''}`, 'deliver');
+          else if (!amPolice) this.toast(`${nameOf(e.thiefId)}搶走了${nameOf(e.victimId)}的機車`, 'muted');
+          break;
+        case 'itemGot':
+          if (e.courierId === meId) this.toast(`🎁 拿到 ${ITEM_NAMES[e.item]}！按 Q 丟在身後`, 'pick');
+          break;
+        case 'slipped':
+          if (e.courierId === meId) this.toast(`🍌 踩到${e.ownerId === meId ? '自己' : nameOf(e.ownerId)}的香蕉皮！`, 'urgent');
+          else if (e.ownerId === meId) this.toast(`🍌 ${nameOf(e.courierId)}踩到你的香蕉皮了！`, 'deliver');
+          break;
+        case 'fakeTrap':
+          if (e.courierId === meId) this.toast(`📦💥 是${nameOf(e.ownerId)}的假包裹！`, 'urgent');
+          else if (e.ownerId === meId) this.toast(`📦 ${nameOf(e.courierId)}中了你的假包裹！`, 'deliver');
+          break;
+        case 'droppedPicked':
+          if (e.courierId !== meId && e.ownerId === meId) this.toast(`😤 你掉的 ${e.item} 被${nameOf(e.courierId)}撿走了`, 'muted');
+          break;
+        case 'rivalReported':
+          if (e.offenderId === meId) this.toast(`📸 ${nameOf(e.reporterId)}檢舉你${e.violation}！`, 'urgent');
+          else if (amPolice) this.toast(`📞 ${nameOf(e.reporterId)}檢舉${nameOf(e.offenderId)}：${e.violation}`, 'pick');
           break;
         case 'rushHour':
           this.toast('🔥 尖峰時段！最後 60 秒送達分數 ×1.5', 'urgent');

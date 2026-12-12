@@ -315,14 +315,63 @@
     "fee": 100,
     "yardRange": 4
   },
-  "bots": {
-    "_說明": "第 3 階段：當警察時路上亂騎的違規機車（第 4 階段換成真正的 AI 送貨員）",
-    "count": 3,
-    "redLightRunChance": 0.5,
-    "parkChance": 0.25,
-    "parkSec": [
-      8,
-      16
+  "ai": {
+    "_說明": "第 4 階段：電腦送貨員與電腦警察的難度。violateChance：每段路／每次停車選擇違規的機率；speedyChance：這段路衝刺超速的機率；overloadChance：願意超載的機率；avoidCrowd：附近路人多就不違規；useItems／reportRivals：會用道具、檢舉對手；ramChance：看到載貨的對手會去撞；policeDelaySec：電腦警察收到報案後幾秒出發；policeLead：電腦警察往對手前方堵路",
+    "medium": {
+      "violateChance": 0.3,
+      "speedyChance": 0.15,
+      "overloadChance": 0,
+      "avoidCrowd": false,
+      "useItems": false,
+      "reportRivals": false,
+      "ramChance": 0,
+      "policeDelaySec": 2,
+      "policeLead": false
+    },
+    "high": {
+      "violateChance": 0.5,
+      "speedyChance": 0.3,
+      "overloadChance": 0.5,
+      "avoidCrowd": true,
+      "useItems": true,
+      "reportRivals": true,
+      "ramChance": 0.6,
+      "policeDelaySec": 0,
+      "policeLead": true
+    },
+    "crowdLimit": 2,
+    "legalParkSearch": 45,
+    "names": [
+      "阿凱",
+      "小美",
+      "阿龍"
+    ],
+    "colors": [
+      "#3fa34d",
+      "#d94f9c",
+      "#8a5cf6"
     ]
+  },
+  "rivalry": {
+    "_說明": "送貨員互相干擾：撞對手搶貨（撞擊速度門檻、同一對手冷卻）、檢舉對手（距離、違規後幾秒內可檢舉、每局次數、獎勵分）、掉在地上的貨撿取距離",
+    "ramImpact": 4,
+    "ramCooldownSec": 10,
+    "reportRange": 15,
+    "reportWindowSec": 3,
+    "reportsPerRound": 3,
+    "reportReward": 30,
+    "droppedPickupRange": 2.5
+  },
+  "items": {
+    "_說明": "道具箱：放在主要道路上，被拿走 respawnSec 秒後重生；一次只能拿 1 個道具。香蕉皮：丟在身後，踩到的車打滑旋轉 bananaSpinSec 秒。假包裹：看起來像掉在地上的貨，撿的人被彈飛暈 fakeStunSec 秒",
+    "boxCount": 14,
+    "respawnSec": 20,
+    "pickupRange": 1.8,
+    "bananaLifeSec": 60,
+    "bananaRadius": 0.9,
+    "bananaSpinSec": 1.5,
+    "fakeLifeSec": 120,
+    "fakeStunSec": 1.5,
+    "fakeBounce": 3.5
   }
 }

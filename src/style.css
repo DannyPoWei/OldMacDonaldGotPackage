@@ -150,3 +150,17 @@ small { opacity: 0.75; }
 #siren-fx { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.15s;
   box-shadow: inset 0 0 90px 30px rgba(255, 40, 40, 0.55); }
 #siren-fx.blue { box-shadow: inset 0 0 90px 30px rgba(40, 110, 255, 0.55); }
+
+/* 第 4 階段：難度、道具列、排行榜 */
+.diff-btns { display: flex; gap: 10px; justify-content: center; margin-top: 6px; }
+.diff-btn { font-size: 15px; font-weight: 700; padding: 6px 18px; border: 2px solid #bbb; border-radius: 999px; background: #fff; color: #555; cursor: pointer; font-family: inherit; }
+.diff-btn.on { border-color: #ff7a1a; background: #fff1e6; color: #d45d00; }
+#hud-item { font-size: 13px; }
+table.rank { margin: 8px auto 0; border-collapse: collapse; font-size: 14px; }
+table.rank td { padding: 3px 8px; text-align: left; }
+table.rank td:last-child { text-align: right; }
+table.rank tr.me { background: #fff1e6; font-weight: 700; }
+table.rank .o-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; }
+#results .card { max-height: 94vh; overflow-y: auto; }
+#res-stats { font-size: 13px; }
+#res-stats td { padding: 3px 8px; }

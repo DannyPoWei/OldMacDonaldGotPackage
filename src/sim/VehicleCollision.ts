@@ -34,6 +34,8 @@ export interface VehicleHit {
   a: string;
   b: string;
   impact: number;
+  /** 誰撞誰（往對方衝得比較快的那個）；車撞人時是車 */
+  aggressor: string;
 }
 
 export function collideVehicles(couriers: CourierState[], map: MapData): VehicleHit[] {
@@ -91,7 +93,8 @@ export function collideVehicles(couriers: CourierState[], map: MapData): Vehicle
         let crashed = false;
         if (A.movable && !A.car && impact >= thA) { crashCourier(A.c, nx, nz, impact); crashed = true; }
         if (B.movable && !B.car && impact >= thB) { crashCourier(B.c, -nx, -nz, impact); crashed = true; }
-        if (crashed || impact > 3) hits.push({ a: A.c.id, b: B.c.id, impact });
+        const appA = -(va.x * nx + va.z * nz), appB = vb.x * nx + vb.z * nz;
+        if (crashed || impact > 3) hits.push({ a: A.c.id, b: B.c.id, impact, aggressor: appA >= appB ? A.c.id : B.c.id });
       }
     }
   }
@@ -117,7 +120,7 @@ export function collideVehicles(couriers: CourierState[], map: MapData): Vehicle
           const vn = (Math.sin(ck.heading) * nx + Math.cos(ck.heading) * nz) * ck.speed;
           if (vn > 4 && w.bumped <= 0) {
             w.bumped = 0.5;
-            hits.push({ a: car.c.id, b: w.id, impact: vn });
+            hits.push({ a: car.c.id, b: w.id, impact: vn, aggressor: car.c.id });
           }
           if (car.movable && vn > 0) ck.speed *= 0.9;
         }

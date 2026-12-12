@@ -26,10 +26,20 @@ export interface CourierStats {
   /** 警察：開出的罰單（件）、治安良好得到的分數 */
   tickets: number;
   peacePoints: number;
+  /** 第 4 階段：搶到別人的機車、機車被搶、撞掉別人的貨、自己的貨被撞掉、檢舉對手成功、用掉的道具 */
+  steals: number;
+  stolenFrom: number;
+  knocks: number;
+  cargoLost: number;
+  rivalReports: number;
+  itemsUsed: number;
 }
 
+/** 道具（一次只能拿 1 個） */
+export type ItemKind = 'banana' | 'fake';
+
 export interface InteractState {
-  kind: 'pickup' | 'deliver' | 'takeFromBike' | 'ticket' | 'payTow' | null;
+  kind: 'pickup' | 'deliver' | 'takeFromBike' | 'ticket' | 'payTow' | 'pickupDropped' | null;
   orderId: number;
   /** 開單對象（警察） */
   targetId: string;
@@ -48,6 +58,8 @@ export interface BikeState {
   boosting: boolean;
   /** 衝刺條用完了：要放開 Shift 再按才能再衝刺 */
   boostEmpty: boolean;
+  /** 機車的顏色（被搶走的機車還是原車主的顏色） */
+  color: string;
   /** 機車倒在地上：倒向哪一側（0 = 立著）；牽起來（上車）才會扶正 */
   fallen: number;
   /** 轉向量 -1..1（給畫面做傾斜） */
@@ -114,6 +126,16 @@ export interface CourierState {
   score: number;
   stats: CourierStats;
   interact: InteractState;
+  /** 手上的道具 */
+  item: ItemKind | null;
+  lastItemCount: number;
+  lastReportCount: number;
+  /** 本局還能檢舉對手幾次 */
+  reportsLeft: number;
+  /** 踩到香蕉皮：打滑旋轉的剩餘秒數 */
+  spin: number;
+  /** 被假包裹彈飛：暈眩的剩餘秒數 */
+  stun: number;
   /** 畫面提示（例如「太重了，背不動」）與剩餘顯示秒數 */
   notice: string;
   noticeTimer: number;
@@ -125,7 +147,7 @@ export function createCourier(id: string, name: string, color: string, x: number
     role: 'courier', ai: false, siren: false, lastHornCount: 0, frozen: 0, protectedFor: 0, impounded: false,
     mode: 'ride', modeProgress: 1,
     x, z, y: 0, heading, walkSpeed: 0,
-    bike: { x, z, heading, speed: 0, boostEnergy: 1, boosting: false, boostEmpty: false, fallen: 0, lean: 0 },
+    bike: { x, z, heading, speed: 0, boostEnergy: 1, boosting: false, boostEmpty: false, fallen: 0, lean: 0, color },
     pendingDismount: false,
     lastToggleCount: 0,
     horn: false,
@@ -138,10 +160,16 @@ export function createCourier(id: string, name: string, color: string, x: number
     hand: [],
     waiting: null,
     score: 0,
-    stats: { delivered: 0, onTime: 0, urgentDelivered: 0, overloadedDeliveries: 0, maxLoad: 0, bestDelivery: 0, distance: 0, crashes: 0, violations: 0, reported: 0, ticketed: 0, finesPaid: 0, towed: 0, tickets: 0, peacePoints: 0 },
+    stats: { delivered: 0, onTime: 0, urgentDelivered: 0, overloadedDeliveries: 0, maxLoad: 0, bestDelivery: 0, distance: 0, crashes: 0, violations: 0, reported: 0, ticketed: 0, finesPaid: 0, towed: 0, tickets: 0, peacePoints: 0, steals: 0, stolenFrom: 0, knocks: 0, cargoLost: 0, rivalReports: 0, itemsUsed: 0 },
     interact: { kind: null, orderId: 0, targetId: '', progress: 0 },
     notice: '',
     noticeTimer: 0,
+    item: null,
+    lastItemCount: 0,
+    lastReportCount: 0,
+    reportsLeft: CONFIG.rivalry.reportsPerRound,
+    spin: 0,
+    stun: 0,
   };
 }
 
@@ -166,12 +194,22 @@ export function stepCourier(c: CourierState, rawInput: PlayerInput, map: MapData
   const bc = CONFIG.bike;
   let input = rawInput;
   c.protectedFor = Math.max(0, c.protectedFor - dt);
-  if (c.frozen > 0) {
-    // 被開單：原地停下，期間按的鍵不算
+  if (c.frozen > 0 || c.stun > 0) {
+    // 被開單／被假包裹彈飛：原地停下，期間按的鍵不算
     c.frozen = Math.max(0, c.frozen - dt);
+    c.stun = Math.max(0, c.stun - dt);
     input = { ...rawInput, moveX: 0, moveY: 0, boost: false, interactHeld: false };
     c.lastToggleCount = rawInput.toggleBikeCount;
     c.bike.speed *= Math.max(0, 1 - dt * 8);
+  }
+  if (c.spin > 0) {
+    // 踩到香蕉皮：失控打轉、慢慢停下
+    c.spin = Math.max(0, c.spin - dt);
+    input = { ...input, moveX: 0, moveY: 0, boost: false };
+    if (c.mode === 'ride') {
+      c.bike.heading += dt * 9 * (c.bike.lean >= 0 ? 1 : -1);
+      c.bike.speed *= Math.max(0, 1 - dt * 1.6);
+    }
   }
   if (input.hornCount !== c.lastHornCount) {
     c.lastHornCount = input.hornCount;

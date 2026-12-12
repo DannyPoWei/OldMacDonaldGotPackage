@@ -59,7 +59,17 @@ export interface GameConfig {
     circleShrinkPerLevel: number; aiDelayReducePerLevel: number; aiSightPerLevel: number;
   };
   tow: { redLineDelaySec: number; sidewalkDelaySec: number; normalDelaySec: number; fee: number; yardRange: number };
-  bots: { count: number; redLightRunChance: number; parkChance: number; parkSec: [number, number] };
+  ai: {
+    medium: AiLevel; high: AiLevel; crowdLimit: number; legalParkSearch: number; names: string[]; colors: string[];
+  };
+  rivalry: {
+    ramImpact: number; ramCooldownSec: number; reportRange: number; reportWindowSec: number; reportsPerRound: number;
+    reportReward: number; droppedPickupRange: number;
+  };
+  items: {
+    boxCount: number; respawnSec: number; pickupRange: number; bananaLifeSec: number; bananaRadius: number; bananaSpinSec: number;
+    fakeLifeSec: number; fakeStunSec: number; fakeBounce: number;
+  };
   cargo: {
     tiers: { weight: number; base: number; name: string; examples: string[] }[];
     bikeLegalLoad: number; bikeMaxLoad: number; bikeSlowPerUnit: number; overloadTurnPenaltyPerUnit: number;
@@ -83,3 +93,8 @@ export interface GameConfig {
 
 /** 遊戲設定（來自 gameConfig.json）。程式其他地方一律從這裡讀數值，不要寫死。 */
 export const CONFIG = raw as unknown as GameConfig;
+
+export interface AiLevel {
+  violateChance: number; speedyChance: number; overloadChance: number; avoidCrowd: boolean; useItems: boolean;
+  reportRivals: boolean; ramChance: number; policeDelaySec: number; policeLead: boolean;
+}

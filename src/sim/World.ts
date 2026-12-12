@@ -3,11 +3,14 @@ import { Rng } from '../core/rng';
 import { MapData } from '../map/MapData';
 import { bikeOrders, createCourier, handOrders, setNotice, stepCourier, type CourierMode, type CourierState } from './Courier';
 import { canCarryOnFoot, cargoWeight, OrderFactory, urgentLimitSec, type Order } from './Orders';
-import { emptyInput, type PlayerInput, type PlayerRole } from './types';
+import { emptyInput, type Difficulty, type PlayerInput, type PlayerRole } from './types';
 import { Pedestrians, type Pedestrian } from './Pedestrians';
 import { Enforcement, type Case, type EnforcementEvent, type TowJob } from './Enforcement';
 import { RoadNav } from './RoadNav';
-import { BotBrain, PoliceBrain } from './AiBrains';
+import { PoliceBrain } from './AiBrains';
+import { CourierBrain } from './AiCourier';
+import { Rivalry, type Banana, type DroppedCargo, type ItemBox, type RivalryEvent } from './Rivalry';
+import { VIOLATIONS } from './Violations';
 import { collideVehicles } from './VehicleCollision';
 import { alertLevelFor, alertSpeedMul, alertTicketRange } from './Alert';
 
@@ -26,7 +29,8 @@ export type GameEvent =
   | { type: 'crash'; courierId: string }
   | { type: 'vehicleHit'; a: string; b: string; impact: number }
   | { type: 'alertUp'; level: number }
-  | EnforcementEvent;
+  | EnforcementEvent
+  | RivalryEvent;
 
 /** 世界快照：房主之後會每秒 20 次把它廣播給房客。 */
 export interface WorldSnapshot {
@@ -47,17 +51,21 @@ export interface WorldSnapshot {
   round: number;
   /** 警戒等級 0..5 */
   alertLevel: number;
+  /** 掉在地上的貨（含假包裹）、道具箱、香蕉皮 */
+  dropped: DroppedCargo[];
+  boxes: ItemBox[];
+  bananas: Banana[];
+  difficulty: Difficulty;
 }
 
 export type InteractionKind = 'pickup' | 'deliver' | 'takeFromBike' | 'needDismount';
 export type Interaction =
   | { kind: InteractionKind; order: Order }
   | { kind: 'payTow' }
+  | { kind: 'pickupDropped'; drop: DroppedCargo }
   | { kind: 'ticket'; target: CourierState; cases: number }
   | { kind: 'ticketNeedWalk'; target: CourierState };
 
-const BOT_NAMES = ['阿凱', '小美', '阿龍', '阿芬'];
-const BOT_COLORS = ['#3fa34d', '#d94f9c', '#8a5cf6', '#e0b31a'];
 
 const RECIPIENTS = ['阿嬤', '林先生', '老闆娘', '小朋友', '工讀生', '張太太', '大學生', '阿伯'];
 
@@ -94,7 +102,9 @@ export class World {
   readonly peds: Pedestrians;
   readonly enf: Enforcement;
   readonly nav: RoadNav;
-  private brains = new Map<string, PoliceBrain | BotBrain>();
+  private brains = new Map<string, PoliceBrain | CourierBrain>();
+  readonly rivalry: Rivalry;
+  difficulty: Difficulty = 'medium';
   private peaceAcc = 0;
 
   constructor(map: MapData, seed = 1) {
@@ -104,6 +114,7 @@ export class World {
     this.nav = new RoadNav(map);
     this.peds = new Pedestrians(map, new Rng(seed + 7));
     this.enf = new Enforcement(map, this.peds);
+    this.rivalry = new Rivalry(map, this.nav, new Rng(seed + 13));
   }
 
   addCourier(id: string, name: string, color: string, offsetIndex = 0): CourierState {
@@ -122,7 +133,9 @@ export class World {
    * 開始新的一局：所有人回到起點、清空貨物與分數。
    * localRole：真人玩家這局當送貨員還是警察；缺的角色由電腦補（第 3 階段：AI 警察或違規機車）。
    */
-  startRound(localRole: PlayerRole = 'courier') {
+  startRound(localRole: PlayerRole = 'courier', difficulty: Difficulty = this.difficulty) {
+    this.difficulty = difficulty;
+    const lvl = CONFIG.ai[difficulty];
     this.round++;
     this.phase = 'intro';
     this.phaseTime = 0;
@@ -132,43 +145,50 @@ export class World {
     this.nextUrgentAt = CONFIG.delivery.urgentStartSec;
     const s = this.map.warehouseSpawn;
     const ps = this.map.policeSpawn;
-    // 名單：真人 + 電腦補位
+    // 一局 4 人：1 警察 + 3 送貨員；真人不夠的由電腦補
     const humans = this.couriers.filter((c) => !c.ai);
     this.couriers.length = 0;
     this.brains.clear();
     this.couriers.push(...humans);
     for (const h of humans) h.role = localRole;
+    const ai = CONFIG.ai;
     if (localRole === 'courier') {
       const p = createCourier('ai-police', '警察阿北', '#2f6fd6', ps.x, ps.z, ps.heading);
       p.role = 'police';
       p.ai = true;
       this.couriers.push(p);
-      this.brains.set(p.id, new PoliceBrain(this.map, this.nav, new Rng(this.round * 31 + 5)));
-    } else {
-      for (let i = 0; i < CONFIG.bots.count; i++) {
-        const b = createCourier(`bot${i + 1}`, BOT_NAMES[i % BOT_NAMES.length], BOT_COLORS[i % BOT_COLORS.length], 0, 0, 0);
-        b.ai = true;
-        this.couriers.push(b);
-        this.brains.set(b.id, new BotBrain(this.map, this.nav, new Rng(this.round * 97 + i * 13)));
-      }
+      this.brains.set(p.id, new PoliceBrain(this.map, this.nav, new Rng(this.round * 31 + 5), lvl));
+    }
+    const need = 3 - humans.filter((h) => h.role === 'courier').length;
+    for (let i = 0; i < need; i++) {
+      const b = createCourier(`ai${i + 1}`, ai.names[i % ai.names.length], ai.colors[i % ai.colors.length], 0, 0, 0);
+      b.ai = true;
+      this.couriers.push(b);
+      this.brains.set(b.id, new CourierBrain(this.map, this.nav, new Rng(this.round * 97 + i * 13), lvl, i * 1.8));
     }
     let ci = 0;
     this.couriers.forEach((old) => {
       const police = old.role === 'police';
       const i = police ? 0 : ci++;
-      // 違規機車分散在地圖各處出發
-      const node = old.ai && !police ? this.nav.nodes[(this.round * 7 + i * 11) % this.nav.nodes.length] : null;
-      const x = police ? ps.x : node ? node.x + 3 : s.x + (i - 1) * 3;
-      const z = police ? ps.z : node ? node.z + 3 : s.z;
+      // 送貨員都從王老先生倉庫前出發，並排
+      const x = police ? ps.x : s.x + (i - 1.5) * 2.6;
+      const z = police ? ps.z : s.z;
       const c = createCourier(old.id, old.name, old.color, x, z, police ? ps.heading : s.heading);
       c.role = old.role;
       c.ai = old.ai;
-      c.lastToggleCount = old.lastToggleCount;
-      c.lastHornCount = old.lastHornCount;
+      // 真人的按鍵計數器延續（電腦每局重新從 0 數）
+      if (!old.ai) {
+        c.lastToggleCount = old.lastToggleCount;
+        c.lastHornCount = old.lastHornCount;
+        c.lastItemCount = old.lastItemCount;
+        c.lastReportCount = old.lastReportCount;
+      }
       Object.assign(old, c);
-      if (old.role === 'courier' && !old.ai) this.fillBoard(old);
+      if (old.role === 'courier') this.fillBoard(old);
     });
     this.enf.reset();
+    this.rivalry.reset();
+    this.prevMode.clear();
     this.peaceAcc = 0;
     this.events.push({ type: 'phase', phase: 'intro' });
   }
@@ -208,8 +228,10 @@ export class World {
     const canMove = this.phase === 'playing';
     for (const c of this.couriers) {
       const raw = c.ai ? (canMove ? this.thinkAi(c, dt) : null) : this.inputs.get(c.id);
-      const r = raw ?? { ...emptyInput(), toggleBikeCount: c.lastToggleCount, hornCount: c.lastHornCount };
-      const input = canMove ? r : { ...emptyInput(), cameraYaw: r.cameraYaw, toggleBikeCount: c.lastToggleCount, hornCount: c.lastHornCount };
+      const keep = { toggleBikeCount: c.lastToggleCount, hornCount: c.lastHornCount, itemCount: c.lastItemCount, reportCount: c.lastReportCount };
+      const r = raw ?? { ...emptyInput(), ...keep };
+      const input = canMove ? r : { ...emptyInput(), cameraYaw: r.cameraYaw, ...keep };
+      if (canMove && c.role === 'courier') this.stepRivalInput(c, input);
       stepCourier(c, input, this.map, dt, this.time);
       const prev = this.prevMode.get(c.id);
       if (prev === 'dismounting' && c.mode === 'walk' && c.role === 'courier') this.grabForNearestDropoff(c);
@@ -225,7 +247,15 @@ export class World {
       }
     }
     if (canMove) {
-      for (const h of collideVehicles(this.couriers, this.map)) this.events.push({ type: 'vehicleHit', a: h.a, b: h.b, impact: h.impact });
+      for (const h of collideVehicles(this.couriers, this.map)) {
+        this.events.push({ type: 'vehicleHit', a: h.a, b: h.b, impact: h.impact });
+        // 撞貨：撞上載著貨的對手，對手掉一件貨
+        const att = this.couriers.find((c) => c.id === h.aggressor);
+        const vic = this.couriers.find((c) => c.id === (h.aggressor === h.a ? h.b : h.a));
+        if (att && vic && (vic.mode === 'ride' || vic.mode === 'crashed')) this.rivalry.ram(att, vic, h.impact, this.time);
+      }
+      this.rivalry.step(this.couriers, this.time);
+      this.events.push(...this.rivalry.events.splice(0));
     }
     this.peds.step(dt);
     if (canMove) {
@@ -247,9 +277,62 @@ export class World {
           for (const p of this.couriers) if (p.role === 'police') { p.score += pts; p.stats.peacePoints += pts; }
         }
       }
-      // 急件只有真人送貨員時才有意義
-      if (this.couriers.some((c) => c.role === 'courier' && !c.ai)) this.stepOrders();
+      this.stepOrders();
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 送貨員互相干擾：搶機車（F）、道具（Q）、檢舉對手（R）
+  // ---------------------------------------------------------------------------
+  private stepRivalInput(c: CourierState, input: PlayerInput) {
+    // 搶機車：步行時按 F，自己的機車不在旁邊、但旁邊有別人沒在騎的機車
+    if (input.toggleBikeCount !== c.lastToggleCount && c.mode === 'walk') {
+      const own = Math.hypot(c.bike.x - c.x, c.bike.z - c.z);
+      if (own > CONFIG.bike.mountRange) {
+        const v = this.stealableBikeNear(c);
+        if (v) this.rivalry.stealBike(c, v, this.time);
+      }
+    }
+    if (input.itemCount !== c.lastItemCount) {
+      c.lastItemCount = input.itemCount;
+      if (c.mode === 'ride' || c.mode === 'walk') this.rivalry.useItem(c, this.time);
+    }
+    if (input.reportCount !== c.lastReportCount) {
+      c.lastReportCount = input.reportCount;
+      this.reportRival(c);
+    }
+  }
+
+  /** 旁邊別人沒在騎的機車（可以搶） */
+  stealableBikeNear(c: CourierState): CourierState | null {
+    let best: CourierState | null = null, bd = CONFIG.bike.mountRange;
+    for (const v of this.couriers) {
+      if (v === c || v.role !== 'courier' || v.mode !== 'walk' || v.impounded) continue;
+      const d = Math.hypot(v.bike.x - c.x, v.bike.z - c.z);
+      if (d <= bd) { bd = d; best = v; }
+    }
+    return best;
+  }
+
+  private reportRival(c: CourierState) {
+    const rc = CONFIG.rivalry;
+    if (c.reportsLeft <= 0) { setNotice(c, '這局的檢舉次數用完了', 2); return; }
+    const cx = c.mode === 'ride' ? c.bike.x : c.x, cz = c.mode === 'ride' ? c.bike.z : c.z;
+    for (const r of this.couriers) {
+      if (r === c || r.role !== 'courier') continue;
+      const rx = r.mode === 'ride' ? r.bike.x : r.x, rz = r.mode === 'ride' ? r.bike.z : r.z;
+      if (Math.hypot(rx - cx, rz - cz) > rc.reportRange) continue;
+      const type = this.enf.reportByRival(c, r, this.time);
+      if (!type) continue;
+      c.reportsLeft--;
+      c.score += rc.reportReward;
+      c.stats.rivalReports++;
+      setNotice(c, `檢舉成功！${r.name}${VIOLATIONS[type].name} +${rc.reportReward}`, 2.5);
+      this.events.push({ type: 'rivalReported', reporterId: c.id, offenderId: r.id, violation: VIOLATIONS[type].name });
+      this.events.push(...this.enf.events.splice(0));
+      return;
+    }
+    setNotice(c, `附近 ${rc.reportRange} 公尺內沒有對手剛剛違規`, 2);
   }
 
   // ---------------------------------------------------------------------------
@@ -264,6 +347,16 @@ export class World {
       it.kind = 'payTow';
       it.progress += dt / CONFIG.delivery.interactHoldSec;
       if (it.progress >= 1) { it.kind = null; it.progress = 0; this.enf.payTow(c); }
+      return;
+    }
+    if (found?.kind === 'pickupDropped') {
+      if (!input.interactHeld) { it.kind = null; it.progress = 0; return; }
+      const look = found.drop.look;
+      if (cargoWeight(c.cargo) + look.weight > CONFIG.cargo.bikeMaxLoad) { setNotice(c, '外送箱裝不下了！'); return; }
+      if (c.mode === 'walk' && !canCarryOnFoot(cargoWeight(handOrders(c)), look.weight)) { setNotice(c, '手上拿不下了！'); return; }
+      if (it.kind !== 'pickupDropped' || it.orderId !== found.drop.id) { it.kind = 'pickupDropped'; it.orderId = found.drop.id; it.progress = 0; }
+      it.progress += dt / CONFIG.delivery.interactHoldSec;
+      if (it.progress >= 1) { it.kind = null; it.progress = 0; this.rivalry.pickDropped(c, found.drop, this.time, this.phaseTime); }
       return;
     }
     const target = found && 'order' in found && found.kind !== 'needDismount' ? found : null;
@@ -305,7 +398,7 @@ export class World {
   private thinkAi(c: CourierState, dt: number): PlayerInput {
     const b = this.brains.get(c.id)!;
     if (b instanceof PoliceBrain) return b.think(c, this.couriers, this.enf, this.time, dt);
-    return b.think(c, this.enf, this.time, dt);
+    return b.think(c, this, dt);
   }
 
   /** 警察：附近有沒有可以開單的送貨員 */
@@ -353,6 +446,8 @@ export class World {
     if (walking) {
       for (const o of handOrders(c)) if (this.nearPoint(c, o.dropoffId)) return { kind: 'deliver', order: o };
     }
+    const drop = this.rivalry.nearestDropped(c);
+    if (drop && c.mode !== 'crashed') return { kind: 'pickupDropped', drop };
     if (this.urgent && this.nearPoint(c, this.urgent.pickupId)) return { kind: 'pickup', order: this.urgent };
     for (const o of c.board) if (this.nearPoint(c, o.pickupId)) return { kind: 'pickup', order: o };
     if (walking) {
@@ -517,6 +612,10 @@ export class World {
       pedestrians: this.peds.list,
       round: this.round,
       alertLevel: this.enf.alertLevel,
+      dropped: this.rivalry.dropped,
+      boxes: this.rivalry.boxes,
+      bananas: this.rivalry.bananas,
+      difficulty: this.difficulty,
     };
   }
 }

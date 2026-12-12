@@ -254,7 +254,10 @@ class PoliceCar {
 /** 一位送貨員的 3D 外觀（機車 + 人），每幀依模擬狀態更新。 */
 export class CourierView {
   readonly character: Character;
-  readonly scooter: Scooter | PoliceCar;
+  scooter: Scooter | PoliceCar;
+  /** 目前機車的顏色（機車被搶、對調後要換外觀） */
+  private bikeColor: string;
+  private id: string;
   readonly role: string;
   private car: PoliceCar | null = null;
   private shadowChar: Mesh;
@@ -276,7 +279,9 @@ export class CourierView {
     const color = hex(police ? '#22407a' : state.color);
     this.character = new Character(scene, state.id, color);
     if (police) this.scooter = this.car = new PoliceCar(scene, state.id);
-    else this.scooter = new Scooter(scene, state.id, color);
+    else this.scooter = new Scooter(scene, state.id, hex(state.bike.color ?? state.color));
+    this.bikeColor = state.bike.color ?? state.color;
+    this.id = state.id;
     const sm = new StandardMaterial(`shadow-${state.id}`, scene);
     sm.diffuseColor = Color3.Black();
     sm.alpha = 0.3;
@@ -368,6 +373,14 @@ export class CourierView {
 
   sync(s: CourierState, groundAt: (x: number, z: number) => number, dt: number, time: number) {
     const b = s.bike;
+    if (!this.car && b.color && b.color !== this.bikeColor) {
+      // 機車換了（搶來的／被搶後騎別人留下的）：換成那台機車的顏色
+      this.character.root.parent = null;
+      this.cargoNode.parent = null;
+      this.scooter.root.dispose(false, true);
+      this.bikeColor = b.color;
+      this.scooter = new Scooter(this.scene, `${this.id}-${b.color}`, hex(b.color));
+    }
     const bikeY = groundAt(b.x, b.z);
     const crash = s.mode === 'crashed' ? s.crash : null;
     const cp = crash ? clamp(s.modeProgress, 0, 1) : 0;
@@ -436,5 +449,12 @@ export class CourierView {
       this.shadowChar.position.set(s.x, s.y + 0.03, s.z);
     }
     this.syncCargo(s, riding, time);
+    // 被假包裹彈飛、踩到香蕉皮：頭上冒星星
+    if (!crash && (s.stun > 0 || s.spin > 0)) {
+      this.stars.setEnabled(true);
+      const rx = riding ? b.x : s.x, rz = riding ? b.z : s.z;
+      this.stars.position.set(rx, (riding ? bikeY : s.y) + 2.0, rz);
+      this.stars.rotation.y = time * 6;
+    }
   }
 }

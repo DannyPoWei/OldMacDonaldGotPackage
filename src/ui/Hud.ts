@@ -5,6 +5,7 @@ import { lightStateAt } from '../sim/TrafficLights';
 import { VIOLATIONS, type ViolationType } from '../sim/Violations';
 import type { Interaction } from '../sim/World';
 import type { Case, TowJob } from '../sim/Enforcement';
+import { ITEM_NAMES } from '../sim/Rivalry';
 
 const SURFACE_NAMES: Record<Surface, string> = {
   [Surface.Grass]: '草地',
@@ -34,6 +35,7 @@ export class Hud {
     warn: $('hud-warn'),
     fps: $('hud-fps'),
     boostRow: document.querySelector('#status .boost') as HTMLElement,
+    item: $('hud-item'),
   };
 
   constructor(private map: MapData) {}
@@ -120,6 +122,10 @@ export class Hud {
       hint = `🚨 按 <b>E</b> 開罰單：${action.target.name}（${action.cases} 件案件）`;
     } else if (playing && action && action.kind === 'ticketNeedWalk') {
       hint = `🚨 ${action.target.name}就在旁邊！按 <b>F</b> 下車，走過去按 E 開單`;
+    } else if (playing && action && action.kind === 'pickupDropped') {
+      const d = action.drop;
+      const dot = `<span class="cdot" style="background:${d.look.color}"></span>`;
+      hint = `按住 <b>E</b> 撿起地上的貨：${dot}${d.look.item}（${d.look.weight} 單位）${d.ownerId === c.id ? '（你掉的）' : ''}`;
     } else if (playing && action && 'order' in action) {
       const o = action.order;
       const dot = `<span class="cdot" style="background:${o.color}"></span>`;
@@ -153,6 +159,20 @@ export class Hud {
     this.el.progressFill.classList.toggle('wait', waiting);
 
     this.el.fps.textContent = `${Math.round(fps)} FPS`;
+  }
+
+  /** 道具、檢舉次數、搶車提示（送貨員才有） */
+  updateRival(c: CourierState, stealable: CourierState | null) {
+    const courier = c.role === 'courier';
+    this.el.item.style.display = courier ? '' : 'none';
+    if (!courier) return;
+    const item = c.item ? `<b>${ITEM_NAMES[c.item]}</b>（按 <b>Q</b> 丟）` : '<span class="muted">沒有（撿「？」箱）</span>';
+    this.el.item.innerHTML = `道具：${item}　檢舉 <b>R</b> ×${c.reportsLeft}`;
+    const own = Math.hypot(c.bike.x - c.x, c.bike.z - c.z);
+    if (stealable && c.mode === 'walk' && own > CONFIG.bike.mountRange && c.noticeTimer <= 0) {
+      this.el.hint.innerHTML = `😈 按 <b>F</b> 搶走${stealable.name}的機車（他車上的貨會掉在地上）`;
+      this.el.hint.style.display = 'block';
+    }
   }
 
   private lightAhead(c: CourierState, time: number): string {

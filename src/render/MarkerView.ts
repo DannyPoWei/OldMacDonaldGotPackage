@@ -5,6 +5,7 @@ import type { CourierState } from '../sim/Courier';
 import type { Order } from '../sim/Orders';
 import { lineOfSight, type Case } from '../sim/Enforcement';
 import { alertAiSight } from '../sim/Alert';
+import type { DroppedCargo } from '../sim/Rivalry';
 import { VIOLATIONS } from '../sim/Violations';
 import { MeshBatcher, hex } from './MeshBatcher';
 
@@ -55,8 +56,17 @@ export function wantedMarkers(list: CourierState[], cases: Case[]): MarkerSpec[]
 }
 
 /** 依照本機玩家的訂單，算出要在地圖上標示哪些點。每件貨的取貨點與送貨點同一個顏色。 */
-export function markersFor(me: CourierState, urgent: Order | null, map: MapData): MarkerSpec[] {
+export function markersFor(me: CourierState, urgent: Order | null, map: MapData, dropped: DroppedCargo[] = []): MarkerSpec[] {
   const out: MarkerSpec[] = [];
+  // 自己被撞掉的貨（假包裹不標，因為不是你的）
+  for (const d of dropped) {
+    if (d.ownerId !== me.id || !d.order) continue;
+    out.push({ key: `x${d.id}`, pointId: -200000 - d.id, color: d.look.color, kind: 'pickup', label: `掉落｜${d.look.item}（撿回來）`, pos: { x: d.x, z: d.z }, ringRadius: 2 });
+  }
+  // 走遠了：標出自己的機車（摔車、被搶後換來的車都算）
+  if (me.mode === 'walk' && !me.impounded && Math.hypot(me.bike.x - me.x, me.bike.z - me.z) > 25) {
+    out.push({ key: 'mybike', pointId: -9997, color: '#ff7a1a', kind: 'dropoff', label: '🛵 你的機車', pos: { x: me.bike.x, z: me.bike.z }, ringRadius: 1.5 });
+  }
   for (const o of me.board) out.push({ key: `p${o.id}`, pointId: o.pickupId, color: o.color, kind: 'pickup', label: `取｜${o.item}` });
   for (const o of me.cargo) {
     out.push({ key: `d${o.id}`, pointId: o.dropoffId, color: o.color, kind: 'dropoff', label: `送｜${o.item} → ${map.points[o.dropoffId].name}` });

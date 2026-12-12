@@ -72,6 +72,8 @@ export class Enforcement {
   readonly events: EnforcementEvent[] = [];
   private nextId = 1;
   private violId = 1;
+  /** 每位送貨員最近一次違規（給「檢舉對手」用） */
+  private lastViol = new Map<string, { type: ViolationType; x: number; z: number; time: number; reported: boolean }>();
 
   constructor(private map: MapData, private peds: Pedestrians) {}
 
@@ -79,6 +81,7 @@ export class Enforcement {
     this.cases = [];
     this.tows = [];
     this.alertLevel = 0;
+    this.lastViol.clear();
     for (const p of this.peds.list) {
       p.alert = null;
       p.reportedOverload = [];
@@ -193,6 +196,7 @@ export class Enforcement {
     const parking = type === 'illegalParking' || type === 'redLineParking';
     const vx = parking ? c.bike.x : ox, vz = parking ? c.bike.z : oz;
 
+    if (!continuous) this.lastViol.set(c.id, { type, x: vx, z: vz, time, reported: false });
     // 現行犯：警察 15 公尺內親眼看到
     if (!continuous) {
       for (const p of police) {
@@ -255,6 +259,8 @@ export class Enforcement {
     if (k.repeat) for (const r of recent) r.repeat = true;
     this.cases.push(k);
     c.stats.reported++;
+    const lv = this.lastViol.get(c.id);
+    if (lv && lv.type === type && Math.abs(time - lv.time) < 12) lv.reported = true;
     this.events.push({ type: 'reported', courierId: c.id, case: k });
 
     // 違停被報案：拖吊車出發
@@ -282,6 +288,26 @@ export class Enforcement {
       bd = d;
     }
     return best;
+  }
+
+  /** 對手最近幾秒內、還沒被報案的違規（可以被檢舉） */
+  recentViolation(id: string, time: number) {
+    const v = this.lastViol.get(id);
+    if (!v || v.reported || time - v.time > CONFIG.rivalry.reportWindowSec) return null;
+    return v;
+  }
+
+  /** 送貨員檢舉對手：立刻成案（跳過路人報警的延遲） */
+  reportByRival(reporter: CourierState, offender: CourierState, time: number): ViolationType | null {
+    const v = this.recentViolation(offender.id, time);
+    if (!v) return null;
+    for (const p of this.peds.list) {
+      if (p.alert && p.alert.offenderId === offender.id && p.alert.type === v.type) { p.alert = null; p.state = 'walk'; }
+    }
+    this.createCase(offender, v.type, v.x, v.z, time, false);
+    v.reported = true;
+    void reporter;
+    return v.type;
   }
 
   /** 開罰單：結清所有案件，扣分、扣押貨物、保護時間 */

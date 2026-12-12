@@ -13,5 +13,5 @@ export function alertLevelFor(totalViolations: number, courierCount: number) {
 export const alertSpeedMul = (lv: number) => 1 + CONFIG.alert.speedPerLevel * lv;
 export const alertTicketRange = (lv: number) => CONFIG.police.ticketRange + CONFIG.alert.ticketRangePerLevel * lv;
 export const alertCircleScale = (lv: number) => Math.max(0.3, 1 - CONFIG.alert.circleShrinkPerLevel * lv);
-export const alertAiDelaySec = (lv: number) => Math.max(0, CONFIG.police.aiStartDelaySec - CONFIG.alert.aiDelayReducePerLevel * lv);
+export const alertAiDelaySec = (lv: number, base = CONFIG.police.aiStartDelaySec) => Math.max(0, base - CONFIG.alert.aiDelayReducePerLevel * lv);
 export const alertAiSight = (lv: number) => CONFIG.police.aiSightRange + CONFIG.alert.aiSightPerLevel * lv;

@@ -1,5 +1,5 @@
 import { alertAiDelaySec, alertAiSight, alertTicketRange } from './Alert';
-import { CONFIG } from '../config/config';
+import { type AiLevel } from '../config/config';
 import type { Rng } from '../core/rng';
 import type { MapData } from '../map/MapData';
 import { AiDriver } from './AiDriver';
@@ -23,7 +23,7 @@ export class PoliceBrain {
   /** 最後一次看到通緝對象的位置（跟丟後還會追過去找 8 秒） */
   private lastSeen: { id: string; x: number; z: number; at: number } | null = null;
 
-  constructor(private map: MapData, private nav: RoadNav, private rng: Rng) {
+  constructor(private map: MapData, private nav: RoadNav, private rng: Rng, private lvl: AiLevel) {
     this.driver = new AiDriver(map, nav);
   }
 
@@ -78,8 +78,14 @@ export class PoliceBrain {
         inp.toggleBikeCount = d.toggleCount;
         return inp;
       }
+      // 高難度：往對方前方堵路（預測對方 1~2.5 秒後的位置）
+      let aim = tp;
+      if (this.lvl.policeLead && target.mode === 'ride' && td > 8) {
+        const k = Math.min(2.5, td / 15);
+        aim = { x: tp.x + Math.sin(target.bike.heading) * target.bike.speed * k, z: tp.z + Math.cos(target.bike.heading) * target.bike.speed * k };
+      }
       const inp = td < 35
-        ? d.drive(me, time, dt, { runRedChance: 1, rnd: () => this.rng.next(), direct: tp })
+        ? d.drive(me, time, dt, { runRedChance: 1, rnd: () => this.rng.next(), direct: aim })
         : this.routeDrive(me, tp, `t${target.id}`, time, dt);
       // 快到了、對方停著：先減速準備下車
       if (stopped && td < 16 && me.bike.speed > 5) inp.moveY = -1;
@@ -130,78 +136,9 @@ export class PoliceBrain {
     for (const k of enf.cases) {
       if (this.visited.has(k.id)) continue;
       if (!this.seenCaseAt.has(k.id)) this.seenCaseAt.set(k.id, time);
-      if (time - this.seenCaseAt.get(k.id)! < alertAiDelaySec(enf.alertLevel)) continue;
+      if (time - this.seenCaseAt.get(k.id)! < alertAiDelaySec(enf.alertLevel, this.lvl.policeDelaySec)) continue;
       if (!best || k.createdAt > best.createdAt) best = k;
     }
     return best;
-  }
-}
-
-/**
- * 第 3 階段用的「違規機車」：在路上亂騎，會闖紅燈、超速，偶爾亂停車，給玩家當警察時抓。
- * 第 4 階段會換成真正會送貨的 AI 送貨員。
- */
-export class BotBrain {
-  private driver: AiDriver;
-  private parkUntil = 0;
-  private parked = false;
-  private nextParkAt = -1;
-  private key = '';
-
-  constructor(private map: MapData, private nav: RoadNav, private rng: Rng) {
-    this.driver = new AiDriver(map, nav);
-  }
-
-  think(me: CourierState, enf: Enforcement, time: number, dt: number): PlayerInput {
-    const d = this.driver;
-    const bc = CONFIG.bots;
-    // 機車被拖吊：直接去拖吊場付錢（簡化）
-    if (me.impounded) {
-      me.x = me.bike.x + 1.5;
-      me.z = me.bike.z;
-      enf.payTow(me);
-      this.parked = false;
-      // 簡化：電腦機車領車後直接回到最近的路口（不然會在拖吊場的空地裡亂撞）
-      if (!me.impounded) {
-        const n = this.nav.nodes[this.nav.nearestNode(me.bike.x, me.bike.z)];
-        me.bike.x = me.x = n.x + 3; me.bike.z = me.z = n.z + 3;
-        this.driver.clear();
-      }
-    }
-    if (me.mode === 'walk') {
-      if (this.parked && time < this.parkUntil) return d.base(me);
-      // 回去騎車
-      const inp = d.walk(me, { x: me.bike.x, z: me.bike.z }, 1.2);
-      if (Math.hypot(me.bike.x - me.x, me.bike.z - me.z) < 2.2) {
-        d.toggleCount++;
-        this.parked = false;
-      }
-      inp.toggleBikeCount = d.toggleCount;
-      return inp;
-    }
-    if (me.mode !== 'ride') return d.base(me);
-
-    // 每隔一段時間找地方亂停（不在路口裡就停）
-    if (this.nextParkAt < 0) this.nextParkAt = time + this.rng.range(15, 40) / Math.max(0.05, bc.parkChance * 4);
-    if (time >= this.nextParkAt && !this.map.inIntersection(me.bike.x, me.bike.z, 6)) {
-      this.nextParkAt = time + this.rng.range(25, 60) / Math.max(0.05, bc.parkChance * 4);
-      this.parked = true;
-      this.parkUntil = time + this.rng.range(bc.parkSec[0], bc.parkSec[1]);
-      d.clear();
-      d.toggleCount++;
-      const inp = d.base(me);
-      inp.moveY = -1;
-      inp.toggleBikeCount = d.toggleCount;
-      return inp;
-    }
-    if (!d.hasRoute) {
-      const n = this.nav.randomNode(() => this.rng.next());
-      this.key = `w${n}-${time.toFixed(1)}`;
-      d.routeTo(me, this.nav.nodes[n], this.key, true);
-    }
-    const inp = d.drive(me, time, dt, { runRedChance: bc.redLightRunChance, rnd: () => this.rng.next(), maxSpeedFactor: 0.9 });
-    // 偶爾衝刺（容易超速）
-    inp.boost = Math.sin(time * 0.37 + me.id.length) > 0.6;
-    return inp;
   }
 }
