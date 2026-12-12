@@ -123,7 +123,6 @@ export class Rivalry {
         c.spin = ic.bananaSpinSec;
         c.bike.boosting = false;
         c.bumped = 0.6;
-        setNotice(c, '🍌 踩到香蕉皮了！', 2);
         this.bananas = this.bananas.filter((b) => b !== ban);
         this.events.push({ type: 'slipped', courierId: c.id, ownerId: ban.ownerId });
         break;
@@ -210,7 +209,6 @@ export class Rivalry {
         c.z += nz * ic.fakeBounce;
         c.bumped = 0.8;
       }
-      setNotice(c, '💥 是假包裹！被彈飛了', 2.5);
       this.events.push({ type: 'fakeTrap', courierId: c.id, ownerId: d.ownerId });
       return true;
     }
@@ -241,7 +239,6 @@ export class Rivalry {
     const side = Math.cos(victim.bike.heading), sideZ = -Math.sin(victim.bike.heading);
     this.drop(victim, o, victim.bike.x + side * 1.4, victim.bike.z + sideZ * 1.4, time);
     attacker.stats.knocks++;
-    setNotice(victim, `被${attacker.name}撞掉一件貨：${o.item}！快回頭撿`, 3);
     this.events.push({ type: 'cargoKnocked', courierId: victim.id, byId: attacker.id, item: o.item });
   }
 
@@ -262,8 +259,6 @@ export class Rivalry {
     thief.bike.speed = 0;
     thief.stats.steals++;
     victim.stats.stolenFrom++;
-    setNotice(thief, `搶到${victim.name}的機車！`, 2.5);
-    setNotice(victim, `你的機車被${thief.name}騎走了！${box.length ? '箱子裡的貨掉在原地，' : ''}去騎他留下的機車（小地圖有標）`, 4);
     this.events.push({ type: 'bikeStolen', thiefId: thief.id, victimId: victim.id, dropped: box.length });
   }
 }

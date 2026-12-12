@@ -15,31 +15,40 @@ export function loadAudioSettings(): AudioSettings {
   return { ...DEFAULTS };
 }
 
-// ---- 背景音樂：原創的輕快小調，C 大調 I–vi–IV–V，118 BPM，8 小節一輪 ----
-const BPM = 118;
+// ---- 背景音樂：改編自民謠《王老先生有塊地》（Old MacDonald Had a Farm，公版曲調），自己編曲 ----
+// 136 BPM 的輕快波卡節奏：跳躍的貝斯、反拍和弦、主旋律，中段插一段間奏，
+// 「這裡叭叭、那裡叭叭」的地方用機車喇叭當動物叫聲。一輪 24 小節。
+const BPM = 136;
 const STEP = 60 / BPM / 4; // 16 分音符
-/** 每小節的和弦（根音 MIDI 與三個和弦音） */
-const CHORDS: { root: number; notes: number[] }[] = [
-  { root: 36, notes: [60, 64, 67] }, // C
-  { root: 45, notes: [57, 60, 64] }, // Am
-  { root: 41, notes: [57, 60, 65] }, // F
-  { root: 43, notes: [55, 59, 62] }, // G
-  { root: 36, notes: [60, 64, 67] }, // C
-  { root: 40, notes: [55, 59, 64] }, // Em
-  { root: 41, notes: [57, 60, 65] }, // F
-  { root: 43, notes: [55, 59, 62] }, // G
+const N: Record<string, number> = { G3: 55, A3: 57, B3: 59, C4: 60, D4: 62, E4: 64, F4: 65, G4: 67, A4: 69, B4: 71, C5: 72, D5: 74, E5: 76, F5: 77, G5: 79, A5: 81, C6: 84 };
+/** 每小節 8 個八分音符：音名、'-' 延長、'.' 休止 */
+const TUNE: string[] = [
+  'C5 - C5 - C5 - G4 -', 'A4 - A4 - G4 - - -', 'E5 - E5 - D5 - D5 -', 'C5 - - - . . G4 -',
+  'C5 - C5 - C5 - G4 -', 'A4 - A4 - G4 - - -', 'E5 - E5 - D5 - D5 -', 'C5 - - - . . G4 G4',
+  'C5 - C5 - C5 - G4 G4', 'C5 - C5 - C5 - . .', 'C5 C5 C5 - C5 C5 C5 -', 'C5 C5 C5 C5 C5 - C5 -',
+  'C5 - C5 - C5 - G4 -', 'A4 - A4 - G4 - - -', 'E5 - E5 - D5 - D5 -', 'C5 - - - . . . .',
 ];
-/** 主旋律（每小節 16 格，0 = 休止），原創 */
-const LEAD: number[][] = [
-  [72, 0, 76, 0, 79, 0, 76, 0, 77, 0, 76, 0, 72, 0, 0, 0],
-  [72, 0, 69, 0, 72, 0, 76, 0, 74, 0, 72, 0, 69, 0, 0, 0],
-  [69, 0, 72, 0, 77, 0, 76, 0, 74, 0, 72, 0, 74, 0, 76, 0],
-  [74, 0, 0, 0, 71, 0, 74, 0, 79, 0, 0, 0, 77, 76, 74, 0],
-  [72, 0, 76, 0, 79, 0, 84, 0, 83, 0, 79, 0, 76, 0, 0, 0],
-  [71, 0, 74, 0, 76, 0, 79, 0, 76, 0, 74, 0, 71, 0, 0, 0],
-  [72, 0, 74, 0, 76, 0, 77, 0, 79, 0, 81, 0, 79, 0, 77, 0],
-  [79, 0, 77, 0, 76, 0, 74, 0, 74, 0, 72, 71, 72, 0, 0, 0],
-];
+/** 間奏：8 小節沒有主旋律，琶音 + 喇叭 */
+const BREAK_BARS = 8;
+const TUNE_CHORDS = ['C', 'F', 'G', 'C', 'C', 'F', 'G', 'C', 'C', 'C', 'F', 'C', 'C', 'F', 'G', 'C'];
+const BREAK_CHORDS = ['Am', 'F', 'G', 'C', 'Am', 'F', 'G', 'G'];
+const CHORD_NOTES: Record<string, { root: number; tones: number[] }> = {
+  C: { root: 36, tones: [60, 64, 67] }, F: { root: 41, tones: [60, 65, 69] },
+  G: { root: 43, tones: [59, 62, 67] }, Am: { root: 45, tones: [60, 64, 69] },
+};
+const BARS = TUNE.length + BREAK_BARS;
+/** 主旋律展開成 16 分音符格：每格 [MIDI, 長度（格數）] 或 null */
+const LEAD16: ([number, number] | null)[][] = TUNE.map((bar) => {
+  const t = bar.split(' ');
+  const out: ([number, number] | null)[] = new Array(16).fill(null);
+  t.forEach((tok, i) => {
+    if (tok === '-' || tok === '.') return;
+    let len = 1;
+    while (i + len < t.length && t[i + len] === '-') len++;
+    out[i * 2] = [N[tok], len * 2];
+  });
+  return out;
+});
 const midi = (n: number) => 440 * Math.pow(2, (n - 69) / 12);
 
 export class GameAudio {
@@ -209,28 +218,49 @@ export class GameAudio {
     if (!this.ctx || !this.musicOn) return;
     while (this.nextStepAt < this.ctx.currentTime + 0.2) {
       this.playStep(this.step, this.nextStepAt);
-      this.step = (this.step + 1) % (16 * CHORDS.length);
+      this.step = (this.step + 1) % (16 * BARS);
       this.nextStepAt += STEP;
     }
   }
 
   private playStep(step: number, t: number) {
-    const bar = Math.floor(step / 16) % CHORDS.length;
+    const bus = this.musicBus!;
+    const bar = Math.floor(step / 16) % BARS;
     const s = step % 16;
-    const ch = CHORDS[bar];
-    // 貝斯：每拍一下，第 3、4 拍跳八度
-    if (s % 4 === 0) this.tone(midi(ch.root + (s >= 8 ? 12 : 0)), t, STEP * 3, 'triangle', 0.32, this.musicBus!);
-    // 和弦：反拍刷 (ukulele 感)
-    if (s % 4 === 2) for (const n of ch.notes) this.tone(midi(n), t, STEP * 1.5, 'square', 0.035, this.musicBus!, 1800);
-    // 主旋律：前 4 小節安靜、後半加入（一輪 8 小節，第二輪開始整首都有）
-    const lead = LEAD[bar][s];
-    if (lead) this.tone(midi(lead), t, STEP * 1.8, 'square', 0.06, this.musicBus!, 2600);
-    // 打擊：hi-hat 每拍兩下；緊張時加大鼓、小鼓
-    if (s % 2 === 0) this.noise(t, 0.03, 7000, 0.05, this.musicBus!, 'highpass');
-    if (this.intensity > 0) {
-      if (s % 8 === 0) this.kick(t);
-      if (s % 8 === 4) this.noise(t, 0.12, 1800, 0.18, this.musicBus!, 'bandpass');
-    } else if (s === 0) this.kick(t);
+    const inBreak = bar >= TUNE.length;
+    const chName = inBreak ? BREAK_CHORDS[bar - TUNE.length] : TUNE_CHORDS[bar];
+    const ch = CHORD_NOTES[chName];
+    // 貝斯：波卡式「根音、五度」跳躍，最後一拍加個八度
+    const bassAt: Record<number, number> = { 0: 0, 4: 7, 8: 0, 12: 7, 14: 12 };
+    if (s in bassAt) this.tone(midi(ch.root + bassAt[s]), t, STEP * (s === 14 ? 1.5 : 3), 'triangle', 0.3, bus);
+    // 和弦：反拍短促地刷
+    if (s % 4 === 2) for (const n of ch.tones) this.tone(midi(n), t, STEP * 1.2, 'square', 0.03, bus, 1700);
+    if (!inBreak) {
+      // 主旋律（方波 + 高八度的細細泛音，比較亮）
+      const n = LEAD16[bar][s];
+      if (n) {
+        this.tone(midi(n[0]), t, STEP * n[1] * 0.92, 'square', 0.065, bus, 2800);
+        this.tone(midi(n[0] + 12), t, STEP * n[1] * 0.6, 'triangle', 0.025, bus);
+      }
+      // 「這裡叭叭、那裡叭叭」：第 10 小節空出來的地方用機車喇叭回應
+      if (bar === 9 && (s === 12 || s === 14)) this.musicHorn(t);
+    } else {
+      // 間奏：16 分音符的和弦琶音，偶爾叭兩聲
+      const arp = [0, 1, 2, 1];
+      const k = bar - TUNE.length;
+      this.tone(midi(ch.tones[arp[s % 4]] + 12 + (s >= 8 ? 12 : 0)), t, STEP * 0.9, 'triangle', 0.05, bus);
+      if (k % 2 === 1 && (s === 12 || s === 14)) this.musicHorn(t);
+    }
+    // 打擊：大鼓 1、3 拍，小鼓 2、4 拍，hi-hat 八分音符；緊張時加倍
+    const tense = this.intensity > 0;
+    if (s === 0 || s === 8 || (tense && (s === 6 || s === 14))) this.kick(t);
+    if (s === 4 || s === 12) this.noise(t, 0.1, 1900, tense ? 0.2 : 0.13, bus, 'bandpass');
+    if (s % 2 === 0 || tense) this.noise(t, 0.025, 7500, s % 4 === 2 ? 0.06 : 0.035, bus, 'highpass');
+  }
+
+  /** 音樂裡的機車喇叭「叭」 */
+  private musicHorn(t: number) {
+    for (const f of [440, 554]) this.tone(f, t, STEP * 0.9, 'square', 0.05, this.musicBus!, 1400);
   }
 
   private kick(t: number) {

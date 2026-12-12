@@ -187,7 +187,6 @@ export class Enforcement {
         c.impounded = true;
         c.stats.towed++;
         // 正在等收件人時，人還在原地；之後要走去拖吊場
-        setNotice(c, `你的機車被拖吊了！到拖吊場付 ${CONFIG.tow.fee} 分領車`, 4);
         this.events.push({ type: 'towed', courierId: c.id });
         // 違停案件一併結案
         this.cases = this.cases.filter((k) => !(k.offenderId === c.id && (k.type === 'illegalParking' || k.type === 'redLineParking')));
@@ -377,8 +376,6 @@ export class Enforcement {
     police.score += points;
     police.stats.tickets += mine.length;
     this.cases = this.cases.filter((k) => k.offenderId !== c.id);
-    setNotice(c, `被開罰單！罰 ${fine} 分${seized ? '，貨物被扣押退回倉庫' : ''}`, 3.5);
-    setNotice(police, `開單成功！${mine.length} 件 +${points} 分`, 2.5);
     this.events.push({ type: 'ticketed', courierId: c.id, policeId: police.id, fine, cases: mine.length, points, seized });
   }
 

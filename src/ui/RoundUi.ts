@@ -294,20 +294,17 @@ export class RoundUi {
           if (e.courierId === meId) this.toast(`👀 路人看到你${VIOLATIONS[e.violation].name}，拿出手機了！快跑出他的視線`, 'muted');
           break;
         case 'reported':
-          if (e.courierId === meId) this.toast(`📱 你被檢舉了！（${VIOLATIONS[e.case.type].name}）${e.case.flagrant ? '被警察當場看到！' : ''}`, 'urgent');
+          // 被檢舉的本人：畫面中央大字（main.ts），這裡不重複
           // 警察：只在「有新的人被通緝」時提示，同一個人再被報案不洗版
-          else if (amPolice && (e.case.flagrant || (snap?.cases.filter((k) => k.offenderId === e.courierId).length ?? 0) <= 1))
+          if (e.courierId !== meId && amPolice && (e.case.flagrant || (snap?.cases.filter((k) => k.offenderId === e.courierId).length ?? 0) <= 1))
             this.toast(`📞 ${nameOf(e.courierId)} 被報案：${VIOLATIONS[e.case.type].name}${e.case.flagrant ? '（現行犯，就在你眼前！）' : ''}`, 'pick');
           break;
         case 'ticketed':
-          if (e.courierId === meId) this.toast(`🚔 被開罰單！<span class="big-pts">−${e.fine}</span>${e.seized ? ' 貨物被扣押' : ''}`, 'urgent');
-          else if (e.policeId === meId) this.toast(`🚔 開單成功：${nameOf(e.courierId)} ${e.cases} 件 <span class="big-pts">+${e.points}</span>`, 'deliver');
           break;
         case 'towDispatched':
           if (e.courierId === meId) this.toast(`🚚 違停被檢舉，拖吊車出發了！${e.eta} 秒後到，快回去把車騎走`, 'urgent');
           break;
         case 'towed':
-          if (e.courierId === meId) this.toast(`😱 機車被拖吊了！到西北角的拖吊場付 ${CONFIG.tow.fee} 分領車`, 'urgent');
           break;
         case 'towPaid':
           if (e.courierId === meId) this.toast('機車領回來了，按 F 上車', 'pick');
@@ -324,10 +321,6 @@ export class RoundUi {
           if (e.courierId === meId) this.toast(`取貨：${TIER_ICON[e.order.tier]} ${e.order.item}（${e.order.weight} 單位）`, 'pick');
           break;
         case 'delivered':
-          if (e.courierId === meId) {
-            const tags = [e.order.urgent ? '急件 ×2' : e.onTime ? '準時' : '', e.rush ? '尖峰 ×1.5' : ''].filter(Boolean).join('・');
-            this.toast(`<span class="big-pts">+${e.points}</span> ${e.order.item} 送達！${tags ? `<small>（${tags}）</small>` : ''}`, 'deliver');
-          }
           break;
         case 'doorbell':
           if (e.courierId === meId) this.toast(`🔔 叮咚！等${e.who}出來收貨…`, 'pick');
@@ -336,7 +329,7 @@ export class RoundUi {
           if (e.courierId === meId) this.toast('收件人出來沒看到人，再按一次門鈴吧', 'muted');
           break;
         case 'urgentSpawn':
-          this.toast(`🚨 王老先生：急件！${e.order.item}，分數 ×2，先搶先贏！`, 'urgent');
+          if (amPolice) this.toast(`🚨 王老先生：急件！${e.order.item}，分數 ×2，先搶先贏！`, 'muted');
           break;
         case 'urgentExpired':
           if (e.courierId === null) this.toast('急件沒人接，被別家搶走了…', 'muted');
@@ -346,9 +339,7 @@ export class RoundUi {
           else if (e.byId === meId) this.toast(`🎳 撞掉${nameOf(e.courierId)}的 ${e.item}！`, 'deliver');
           break;
         case 'bikeStolen':
-          if (e.victimId === meId) this.toast(`😱 你的機車被${nameOf(e.thiefId)}搶走了！他的車留給你了（看小地圖上的 🛵）${e.dropped ? `，車上 ${e.dropped} 件貨掉在原地` : ''}`, 'urgent');
-          else if (e.thiefId === meId) this.toast(`😈 搶到${nameOf(e.victimId)}的機車！${e.dropped ? `他車上 ${e.dropped} 件貨掉在原地` : ''}`, 'deliver');
-          else if (!amPolice) this.toast(`${nameOf(e.thiefId)}搶走了${nameOf(e.victimId)}的機車`, 'muted');
+          if (e.victimId !== meId && e.thiefId !== meId && !amPolice) this.toast(`${nameOf(e.thiefId)}搶走了${nameOf(e.victimId)}的機車`, 'muted');
           break;
         case 'itemGot':
           if (e.courierId === meId) this.toast(`🎁 拿到 ${ITEM_NAMES[e.item]}！按 Q 丟在身後`, 'pick');
@@ -365,8 +356,7 @@ export class RoundUi {
           if (e.courierId !== meId && e.ownerId === meId) this.toast(`😤 你掉的 ${e.item} 被${nameOf(e.courierId)}撿走了`, 'muted');
           break;
         case 'rivalReported':
-          if (e.offenderId === meId) this.toast(`📸 ${nameOf(e.reporterId)}檢舉你${e.violation}！`, 'urgent');
-          else if (amPolice) this.toast(`📞 ${nameOf(e.reporterId)}檢舉${nameOf(e.offenderId)}：${e.violation}`, 'pick');
+          if (e.offenderId !== meId && amPolice) this.toast(`📞 ${nameOf(e.reporterId)}檢舉${nameOf(e.offenderId)}：${e.violation}`, 'pick');
           break;
         case 'vehicleHit': {
           const victim = e.a === meId ? e.b : e.b === meId ? e.a : null;
@@ -376,8 +366,7 @@ export class RoundUi {
           break;
         }
         case 'policeFoul':
-          if (e.policeId === meId) this.toast(`🚫 撞倒守法的${nameOf(e.courierId)}！<span class="big-pts">−${e.penalty}</span>`, 'urgent');
-          else if (e.courierId === meId) this.toast(`🚓 警察撞倒守法的你，被扣 ${e.penalty} 分`, 'muted');
+          if (e.courierId === meId) this.toast(`🚓 警察撞倒守法的你，被扣 ${e.penalty} 分`, 'muted');
           break;
         case 'bikeKnocked':
           if (e.courierId === meId) this.toast('🚓💥 你停著的機車被警車撞倒了！', 'urgent');
@@ -393,7 +382,6 @@ export class RoundUi {
           if (e.courierId === meId && e.crashed) this.toast(snap?.couriers.find((c) => c.id === meId)?.mode === 'ride' || snap?.couriers.find((c) => c.id === meId)?.mode === 'crashed' ? `💥 撞上路上的${e.kind === 'car' ? '汽車' : '機車'}，摔車了！` : `💥 被路上的${e.kind === 'car' ? '汽車' : '機車'}撞飛了！`, 'urgent');
           break;
         case 'rushHour':
-          this.toast('🔥 尖峰時段！最後 60 秒送達分數 ×1.5，塞車路段變多', 'urgent');
           break;
       }
     }

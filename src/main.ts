@@ -362,55 +362,47 @@ function boot() {
       const p = posOf(id);
       if (p && Math.hypot(p.x - me.x, p.z - me.z) < 90) fx.floatAt(p.x, p.y, p.z, text, style);
     };
-    const pedAt = (pedId: number) => snap.pedestrians.find((q) => q.id === pedId);
+    const nameOf = (id: string) => snap.couriers.find((c) => c.id === id)?.name ?? '';
     for (const e of events) {
       // ---- 漫畫文字特效 ----
       switch (e.type) {
         case 'reported':
-          if (e.courierId === myId) fx.shout('你被檢舉了！', 'bad', `${VIOLATIONS[e.case.type]?.name ?? '違規'}・警察知道你在哪了`);
+          if (e.courierId === myId) fx.shout('你被檢舉了！', 'bad', `${VIOLATIONS[e.case.type]?.name ?? '違規'}・${e.case.flagrant ? '被警察當場看到！' : '警察知道你在哪了'}`);
           break;
-        case 'witness': {
-          const q = e.courierId === myId ? pedAt(e.pedId) : undefined;
-          if (q) fx.floatAt(q.x, 2.6, q.z, '📱 拍到了！', 'bad', 1.2);
-          break;
-        }
         case 'ticketed':
           if (e.courierId === myId) fx.shout('嗶嗶！開單！', 'police', `罰 ${e.fine} 分${e.seized ? '・貨被扣押' : ''}`);
-          else if (e.policeId === myId) fx.shout('開單成功！', 'police', `${e.cases} 件・+${e.points} 分`);
+          else if (e.policeId === myId) fx.shout('開單成功！', 'police', `${nameOf(e.courierId)} ${e.cases} 件・+${e.points} 分`);
           else floatOn(e.courierId, '嗶嗶！開單！', 'police');
           break;
         case 'delivered':
           if (e.courierId === myId) {
-            fx.shout('送達！', 'good', `+${e.points} 分${e.onTime ? '・準時' : ''}${e.rush ? '・尖峰 ×1.5' : ''}`);
+            fx.shout('送達！', 'good', `${e.order.item}・+${e.points} 分${e.order.urgent ? '・急件 ×2' : e.onTime ? '・準時' : ''}${e.rush ? '・尖峰 ×1.5' : ''}`);
           }
           break;
         case 'crash':
           floatOn(e.courierId, '碰！', 'boom');
           if (e.courierId === myId) rig.kick(0.6);
           break;
-        case 'hitPedestrian': {
-          const q = pedAt(e.pedId);
-          if (q && e.courierId === myId) fx.floatAt(q.x, 2.4, q.z, '哎唷！', 'bad');
+        // 自己或自己的道具有關的事件已經有小提示：飄字只給旁觀的人看
+        case 'slipped': if (e.courierId !== myId && e.ownerId !== myId) floatOn(e.courierId, '滑～', 'info'); break;
+        case 'fakeTrap':
+          if (e.courierId !== myId && e.ownerId !== myId) floatOn(e.courierId, '轟！', 'boom');
+          if (e.courierId === myId) rig.kick(0.6);
           break;
-        }
-        case 'slipped': floatOn(e.courierId, '滑～', 'info'); break;
-        case 'fakeTrap': floatOn(e.courierId, '轟！', 'boom'); if (e.courierId === myId) rig.kick(0.6); break;
         case 'bikeStolen':
-          if (e.victimId === myId) fx.shout('我的車被搶了！', 'bad', '快去追，或騎他留下的車');
-          else if (e.thiefId === myId) fx.shout('搶到車了！', 'good');
+          if (e.victimId === myId) fx.shout('我的車被搶了！', 'bad', `${nameOf(e.thiefId)}的車留給你了（小地圖 🛵）${e.dropped ? `・車上 ${e.dropped} 件貨掉在原地` : ''}`);
+          else if (e.thiefId === myId) fx.shout('搶到車了！', 'good', `${nameOf(e.victimId)}的機車${e.dropped ? `・他車上 ${e.dropped} 件貨掉在原地` : ''}`);
           break;
-        case 'cargoKnocked': if (e.courierId === myId) floatOn(e.courierId, `掉了 ${e.item}！`, 'bad'); break;
-        case 'towed': if (e.courierId === myId) fx.shout('機車被拖走了！', 'bad', '到西北角拖吊場付錢領車'); break;
-        case 'rushHour': fx.shout('尖峰時段！', 'good', '最後 60 秒・分數 ×1.5'); break;
-        case 'urgentSpawn': if (me.role === 'courier') fx.shout('急件！', 'bad', '分數 ×2・限時'); break;
-        case 'policeFoul': if (e.policeId === myId) fx.shout('撞到守法市民！', 'bad', `−${e.penalty} 分`); break;
+        case 'towed': if (e.courierId === myId) fx.shout('機車被拖走了！', 'bad', `到西北角拖吊場付 ${CONFIG.tow.fee} 分領車`); break;
+        case 'rushHour': fx.shout('尖峰時段！', 'good', '最後 60 秒送達分數 ×1.5・塞車變多'); break;
+        case 'urgentSpawn': if (me.role === 'courier') fx.shout('急件！', 'bad', `${e.order.item}・分數 ×2・先搶先贏`); break;
+        case 'policeFoul': if (e.policeId === myId) fx.shout('撞到守法市民！', 'bad', `${nameOf(e.courierId)}・−${e.penalty} 分`); break;
         case 'rivalReported':
-          if (e.offenderId === myId) fx.shout('被對手檢舉了！', 'bad', e.violation);
-          else if (e.reporterId === myId) floatOn(myId, '+30 檢舉成功', 'good');
+          if (e.offenderId === myId) fx.shout('被對手檢舉了！', 'bad', `${nameOf(e.reporterId)}檢舉你${e.violation}`);
           break;
         case 'vehicleHit': if ((e.a === myId || e.b === myId) && e.impact > 4) rig.kick(0.3); break;
         case 'phase':
-          if (e.phase === 'playing') { fx.shout('開始！', 'good'); audio.startMusic(); }
+          if (e.phase === 'playing') audio.startMusic();
           if (e.phase === 'countdown') audio.startMusic();
           if (e.phase === 'results') { fx.shout('時間到！', 'info'); audio.stopMusic(); fx.clear(); }
           break;

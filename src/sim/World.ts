@@ -283,7 +283,6 @@ export class World {
         if (h.downed && att && vic && att.role === 'police' && vic.role === 'courier' && this.enf.pendingFor(vic.id).length === 0) {
           const pen = CONFIG.police.hitInnocentPenalty;
           att.score -= pen;
-          setNotice(att, `撞倒守法的${vic.name}！−${pen} 分`, 2.5);
           this.events.push({ type: 'policeFoul', policeId: att.id, courierId: vic.id, penalty: pen });
         }
       }
