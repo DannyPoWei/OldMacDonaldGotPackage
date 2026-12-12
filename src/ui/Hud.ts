@@ -162,8 +162,11 @@ export class Hud {
   }
 
   /** 道具、檢舉次數、搶車提示（送貨員才有） */
-  updateRival(c: CourierState, stealable: CourierState | null) {
+  updateRival(c: CourierState, stealable: CourierState | null, inJam = false) {
     const courier = c.role === 'courier';
+    if (inJam) this.el.place.innerHTML += courier
+      ? ' · <b style="color:#ff6b6b">🚗 塞車中（騎超過 12 km/h 算鑽車縫）</b>'
+      : ' · <b style="color:#ff6b6b">🚗 塞車中（開警笛車子會讓路）</b>';
     this.el.item.style.display = courier ? '' : 'none';
     if (!courier) return;
     const item = c.item ? `<b>${ITEM_NAMES[c.item]}</b>（按 <b>Q</b> 丟）` : '<span class="muted">沒有（撿「？」箱）</span>';

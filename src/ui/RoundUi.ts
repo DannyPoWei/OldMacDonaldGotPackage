@@ -6,6 +6,7 @@ import type { GameEvent, WorldSnapshot } from '../sim/World';
 import type { Case } from '../sim/Enforcement';
 import { VIOLATIONS } from '../sim/Violations';
 import { ITEM_NAMES } from '../sim/Rivalry';
+import { JAM_NAMES } from '../sim/Traffic';
 
 const $ = (id: string) => document.getElementById(id)!;
 const TIER_ICON = ['📨', '📦', '🧺', '🧊'];
@@ -326,8 +327,14 @@ export class RoundUi {
           if (e.offenderId === meId) this.toast(`📸 ${nameOf(e.reporterId)}檢舉你${e.violation}！`, 'urgent');
           else if (amPolice) this.toast(`📞 ${nameOf(e.reporterId)}檢舉${nameOf(e.offenderId)}：${e.violation}`, 'pick');
           break;
+        case 'jamStart':
+          this.toast(`${JAM_NAMES[e.jam.kind]}！${e.jam.place}附近塞車 ${Math.round(e.jam.endsAt - e.jam.startedAt)} 秒（小地圖紅色路段）`, amPolice ? 'muted' : 'pick');
+          break;
+        case 'trafficHit':
+          if (e.courierId === meId && e.crashed) this.toast(`💥 撞上路上的${e.kind === 'car' ? '汽車' : '機車'}，摔車了！`, 'urgent');
+          break;
         case 'rushHour':
-          this.toast('🔥 尖峰時段！最後 60 秒送達分數 ×1.5', 'urgent');
+          this.toast('🔥 尖峰時段！最後 60 秒送達分數 ×1.5，塞車路段變多', 'urgent');
           break;
       }
     }

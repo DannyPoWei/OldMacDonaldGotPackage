@@ -37,7 +37,7 @@ export interface GameConfig {
   };
   violations: {
     wrongWaySec: number; sidewalkSec: number; speedingSec: number; speedingOverRatio: number;
-    illegalParkingSec: number; redLineParkingSec: number; redLineDistance: number; jaywalkSec: number;
+    illegalParkingSec: number; redLineParkingSec: number; redLineDistance: number; jaywalkSec: number; laneSplitSec: number;
   };
   fines: Record<string, number>;
   report: {
@@ -65,6 +65,12 @@ export interface GameConfig {
   rivalry: {
     ramImpact: number; ramCooldownSec: number; reportRange: number; reportWindowSec: number; reportsPerRound: number;
     reportReward: number; droppedPickupRange: number;
+  };
+  traffic: {
+    cars: number; scooters: number; carSpeedMul: number; scooterSpeedMul: number; accel: number; brake: number;
+    carGap: number; scooterGap: number; lookAhead: number; turnSpeed: number; yieldRange: number; yieldPull: number; unstickSec: number;
+    jamStartSec: number; jamCount: number; jamRushCount: number; jamMinSec: number; jamMaxSec: number; jamSpeedRatio: number;
+    jamMinLength: number; jamQueueSpacing: number; laneSplitSpeed: number;
   };
   items: {
     boxCount: number; respawnSec: number; pickupRange: number; bananaLifeSec: number; bananaRadius: number; bananaSpinSec: number;

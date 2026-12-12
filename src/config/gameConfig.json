@@ -89,7 +89,8 @@
     "illegalParkingSec": 3,
     "redLineParkingSec": 1,
     "redLineDistance": 1.5,
-    "jaywalkSec": 1
+    "jaywalkSec": 1,
+    "laneSplitSec": 2
   },
   "cargo": {
     "_說明": "貨物等級：重量單位與送達基本分",
@@ -231,7 +232,8 @@
     "hitPedestrian": 100,
     "redLineParking": 100,
     "illegalParking": 50,
-    "jaywalk": 50
+    "jaywalk": 50,
+    "laneSplit": 100
   },
   "report": {
     "_說明": "路人報警：目擊範圍、報警倒數（依嚴重度）、警察小地圖上的圓圈大小與顯示秒數",
@@ -373,5 +375,30 @@
     "fakeLifeSec": 120,
     "fakeStunSec": 1.5,
     "fakeBounce": 3.5
+  },
+  "traffic": {
+    "_說明": "路上的 NPC 汽車、機車與塞車事件。速度倍率乘上道路速限；jamSpeedRatio = 塞車路段只剩速限的 10%",
+    "cars": 34,
+    "scooters": 26,
+    "carSpeedMul": 0.8,
+    "scooterSpeedMul": 0.9,
+    "accel": 2.6,
+    "brake": 7,
+    "carGap": 2.2,
+    "scooterGap": 1.4,
+    "lookAhead": 16,
+    "turnSpeed": 5.5,
+    "yieldRange": 30,
+    "yieldPull": 1.8,
+    "unstickSec": 10,
+    "jamStartSec": 120,
+    "jamCount": 3,
+    "jamRushCount": 5,
+    "jamMinSec": 45,
+    "jamMaxSec": 60,
+    "jamSpeedRatio": 0.1,
+    "jamMinLength": 50,
+    "jamQueueSpacing": 6.5,
+    "laneSplitSpeed": 3.5
   }
 }

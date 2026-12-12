@@ -4,6 +4,7 @@ import type { MapData } from '../map/MapData';
 import type { CourierState } from '../sim/Courier';
 import { lightStateAt } from '../sim/TrafficLights';
 import type { MarkerSpec } from '../render/MarkerView';
+import type { Jam } from '../sim/Traffic';
 import type { Case } from '../sim/Enforcement';
 
 const LIGHT_COLORS = { green: '#2ee06f', yellow: '#ffd000', red: '#ff3b30' };
@@ -104,6 +105,22 @@ export class Minimap {
     }
   }
 
+  /** 塞車路段：紅色粗線（所有人都看得到） */
+  jams: Jam[] = [];
+  private drawJams(ctx: CanvasRenderingContext2D, time: number) {
+    for (const j of this.jams) {
+      const [x0, y0] = this.toPx(j.x0, j.z0);
+      const [x1, y1] = this.toPx(j.x1, j.z1);
+      ctx.strokeStyle = `rgba(255,40,40,${0.65 + 0.3 * Math.sin(time * 5)})`;
+      ctx.lineWidth = j.road.width * this.scale * 0.9;
+      ctx.lineCap = 'butt';
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+    }
+  }
+
   private drawCourier(ctx: CanvasRenderingContext2D, c: CourierState, size: number, self: boolean) {
     if (c.mode === 'walk') {
       const [bx, by] = this.toPx(c.bike.x, c.bike.z);
@@ -156,6 +173,7 @@ export class Minimap {
     ctx.translate(-px, -py);
     ctx.drawImage(this.base, 0, 0);
     this.drawLights(ctx, time, 1);
+    this.drawJams(ctx, time);
     if (me.role === 'police') this.drawCases(ctx, cases, time, 2 / k);
     for (const c of all) this.drawCourier(ctx, c, 9 / k, c === me);
     ctx.restore();
@@ -214,6 +232,7 @@ export class Minimap {
     ctx.scale(k, k);
     ctx.drawImage(this.base, 0, 0);
     this.drawLights(ctx, time, 1.5);
+    this.drawJams(ctx, time);
     ctx.font = `bold ${16 / k}px "Noto Sans TC", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';

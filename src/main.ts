@@ -13,6 +13,7 @@ import { MarkerView, caseMarkers, markersFor, visibleWanted, wantedMarkers } fro
 import { PedestrianView } from './render/PedestrianView';
 import { TowTruckView } from './render/TowTruckView';
 import { ItemView } from './render/ItemView';
+import { TrafficView } from './render/TrafficView';
 import type { Difficulty, PlayerRole } from './sim/types';
 import { Hud } from './ui/Hud';
 import { Minimap } from './ui/Minimap';
@@ -74,6 +75,7 @@ function boot() {
   const pedView = new PedestrianView(scene);
   const towView = new TowTruckView(scene);
   const itemView = new ItemView(scene);
+  const trafficView = new TrafficView(scene);
   const sirenFx = document.getElementById('siren-fx')!;
   const keysEl = document.getElementById('keys')!;
   const KEYS_COURIER = '<b>WASD</b> 移動　<b>Shift</b> 衝刺　<b>E</b> 取貨／交貨（按住）　<b>F</b> 上下車／搶車　<b>Q</b> 道具　<b>R</b> 檢舉對手　<b>H</b> 喇叭　<b>右鍵拖曳</b> 轉視角　<b>V</b> 轉到後方　<b>滾輪</b> 遠近　<b>+ / −</b> 小地圖　<b>Tab</b> 訂單板　<b>M</b> 全地圖　<b>Esc</b> 說明';
@@ -202,6 +204,7 @@ function boot() {
       if (e.type === 'towed' && e.courierId === LOCAL_ID) audio.fail();
       if (e.type === 'hitPedestrian' && e.courierId === LOCAL_ID) audio.ouch();
       if (e.type === 'itemGot' && e.courierId === LOCAL_ID) audio.pickup();
+      if (e.type === 'trafficHit' && e.courierId === LOCAL_ID) audio.bump();
       if ((e.type === 'slipped' || e.type === 'fakeTrap') && e.courierId === LOCAL_ID) audio.crash();
       if (e.type === 'cargoKnocked' && e.courierId === LOCAL_ID) audio.fail();
       if (e.type === 'bikeStolen' && (e.victimId === LOCAL_ID || e.thiefId === LOCAL_ID)) audio.urgent();
@@ -232,6 +235,8 @@ function boot() {
     }
     pedView.update(snap.pedestrians, snap.time);
     towView.update(snap.tows, snap.couriers, snap.time);
+    trafficView.update(snap.npcs, snap.jams, (x, z) => map.groundHeightAt(x, z));
+    minimap.jams = snap.jams;
     itemView.update(snap.boxes, snap.bananas, snap.dropped, snap.time, (x, z) => map.groundHeightAt(x, z));
 
     // 警笛：送貨員聽得到 150 公尺內開著警笛的警車（越近越大聲，左右聲道表示方向），畫面邊緣也會有波紋
@@ -284,7 +289,7 @@ function boot() {
     markers.update(specs, snap.time, rig.camera.position.x, rig.camera.position.z);
     const action = snap.phase === 'playing' ? world.findInteraction(me) : null;
     hud.update(me, snap.time, engine.getFps(), action, snap.phase === 'playing', snap.cases, snap.tows, snap.alertLevel);
-    hud.updateRival(me, snap.phase === 'playing' && me.role === 'courier' ? world.stealableBikeNear(me) : null);
+    hud.updateRival(me, snap.phase === 'playing' && me.role === 'courier' ? world.stealableBikeNear(me) : null, snap.phase === 'playing' && world.traffic.jamAt(me.mode === 'ride' ? me.bike.x : me.x, me.mode === 'ride' ? me.bike.z : me.z) !== null);
     roundUi.update(snap, me);
     // 小地圖：送貨員永遠看不到警察；警察也看不到送貨員（只看報案圈）
     const onMap = shown.filter((c) => c === me);

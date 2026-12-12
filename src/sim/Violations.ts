@@ -11,7 +11,7 @@ import { lightStateAt } from './TrafficLights';
 
 export type ViolationType =
   | 'redLight' | 'overload' | 'speeding' | 'sidewalk' | 'wrongWay' | 'hitPedestrian'
-  | 'illegalParking' | 'redLineParking' | 'jaywalk';
+  | 'illegalParking' | 'redLineParking' | 'jaywalk' | 'laneSplit';
 export type Severity = 'high' | 'medium' | 'low';
 
 export interface ViolationInfo {
@@ -31,7 +31,14 @@ export const VIOLATIONS: Record<ViolationType, ViolationInfo> = {
   sidewalk: { name: '騎上人行道', severity: 'medium', requiredSec: () => CONFIG.violations.sidewalkSec },
   redLineParking: { name: '紅線違停', severity: 'medium', requiredSec: () => CONFIG.violations.redLineParkingSec },
   illegalParking: { name: '違規停車', severity: 'low', requiredSec: () => CONFIG.violations.illegalParkingSec },
+  laneSplit: { name: '塞車鑽車縫', severity: 'low', requiredSec: () => CONFIG.violations.laneSplitSec },
 };
+
+/** 塞車路段判斷（由世界模擬設定；這樣違規偵測不用直接依賴車流模組） */
+let jamCheck: ((x: number, z: number) => boolean) | null = null;
+export function setJamCheck(fn: ((x: number, z: number) => boolean) | null) {
+  jamCheck = fn;
+}
 
 export interface ViolationTracker {
   /** 每種違規目前已持續的秒數（0 = 沒在違規） */
@@ -124,6 +131,8 @@ function currentConditions(c: CourierState, map: MapData, t: ViolationTracker, t
     if (surf === Surface.Sidewalk || surf === Surface.Park) out.add('sidewalk');
     const limit = map.speedLimitAt(b.x, b.z);
     if (limit !== null && Math.abs(b.speed) * 3.6 > limit * CONFIG.violations.speedingOverRatio) out.add('speeding');
+    // 塞車路段：大家都在排隊，你在車道上騎得比車陣快 = 鑽車縫
+    if (jamCheck && Math.abs(b.speed) > CONFIG.traffic.laneSplitSpeed && surf !== Surface.Sidewalk && jamCheck(b.x, b.z)) out.add('laneSplit');
   }
 
   if (c.mode === 'walk' && c.walkSpeed > 0.5 && isJaywalking(c, map, time)) out.add('jaywalk');

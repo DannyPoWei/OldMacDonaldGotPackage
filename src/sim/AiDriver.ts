@@ -9,6 +9,12 @@ import { emptyInput, type PlayerInput } from './types';
  * 電腦開車：沿著導航路線一個點一個點開過去，卡住會倒車，可以選擇要不要停紅燈。
  * 輸出的是跟真人一樣的 PlayerInput，所以 AI 跟玩家走同一套模擬規則。
  */
+/** 前方車流的距離（由世界模擬設定，回傳 Infinity = 前面沒車） */
+let trafficGap: ((c: CourierState) => number) | null = null;
+export function setTrafficGap(fn: ((c: CourierState) => number) | null) {
+  trafficGap = fn;
+}
+
 export class AiDriver {
   private pts: { x: number; z: number }[] = [];
   private idx = 0;
@@ -146,6 +152,12 @@ export class AiDriver {
           speedCap = Math.min(speedCap, Math.max(0, stopDist * 0.9));
         }
       }
+    }
+
+    // 前面有車：跟車、排隊
+    if (trafficGap && !opts.direct) {
+      const gap = trafficGap(c);
+      if (gap < 18) speedCap = Math.min(speedCap, Math.max(0, (gap - 2) * 1.2));
     }
 
     if (b.speed > speedCap + 0.5) inp.moveY = b.speed - speedCap > 3 ? -1 : 0;

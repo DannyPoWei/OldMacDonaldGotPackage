@@ -10,7 +10,9 @@ import { RoadNav } from './RoadNav';
 import { PoliceBrain } from './AiBrains';
 import { CourierBrain } from './AiCourier';
 import { Rivalry, type Banana, type DroppedCargo, type ItemBox, type RivalryEvent } from './Rivalry';
-import { VIOLATIONS } from './Violations';
+import { VIOLATIONS, setJamCheck } from './Violations';
+import { Traffic, type Jam, type Npc, type TrafficEvent } from './Traffic';
+import { setTrafficGap } from './AiDriver';
 import { collideVehicles } from './VehicleCollision';
 import { alertLevelFor, alertSpeedMul, alertTicketRange } from './Alert';
 
@@ -18,6 +20,7 @@ export type Phase = 'intro' | 'countdown' | 'playing' | 'results';
 
 /** 遊戲事件：給畫面做特效、音效、提示。連線時用「可靠通道」送。 */
 export type GameEvent =
+  | TrafficEvent
   | { type: 'pickup'; courierId: string; order: Order }
   | { type: 'doorbell'; courierId: string; order: Order; who: string }
   | { type: 'deliveryCancelled'; courierId: string; order: Order }
@@ -34,6 +37,8 @@ export type GameEvent =
 
 /** 世界快照：房主之後會每秒 20 次把它廣播給房客。 */
 export interface WorldSnapshot {
+  npcs: Npc[];
+  jams: Jam[];
   tick: number;
   time: number;
   phase: Phase;
@@ -104,6 +109,7 @@ export class World {
   readonly nav: RoadNav;
   private brains = new Map<string, PoliceBrain | CourierBrain>();
   readonly rivalry: Rivalry;
+  readonly traffic: Traffic;
   difficulty: Difficulty = 'medium';
   private peaceAcc = 0;
 
@@ -115,6 +121,16 @@ export class World {
     this.peds = new Pedestrians(map, new Rng(seed + 7));
     this.enf = new Enforcement(map, this.peds);
     this.rivalry = new Rivalry(map, this.nav, new Rng(seed + 13));
+    this.traffic = new Traffic(map, this.nav, new Rng(seed + 21));
+    this.traffic.reset();
+    setJamCheck((x, z) => this.traffic.jamAt(x, z) !== null);
+    setTrafficGap((c) => {
+      const b = c.bike;
+      const car = c.role === 'police';
+      // 開警笛的警車：車子會讓路，只看正前方
+      const hw = car ? (c.siren ? 0.5 : 0.9) : 0.4;
+      return this.traffic.gapAhead(b.x, b.z, b.heading, hw, car ? 2.2 : 0.95, 18, this.couriers.filter((o) => o.ai && o !== c && o.mode === 'ride'), -1, c.id);
+    });
   }
 
   addCourier(id: string, name: string, color: string, offsetIndex = 0): CourierState {
@@ -188,6 +204,7 @@ export class World {
     });
     this.enf.reset();
     this.rivalry.reset();
+    this.traffic.reset();
     this.prevMode.clear();
     this.peaceAcc = 0;
     this.events.push({ type: 'phase', phase: 'intro' });
@@ -254,10 +271,13 @@ export class World {
         const vic = this.couriers.find((c) => c.id === (h.aggressor === h.a ? h.b : h.a));
         if (att && vic && (vic.mode === 'ride' || vic.mode === 'crashed')) this.rivalry.ram(att, vic, h.impact, this.time);
       }
+      this.traffic.collide(this.couriers);
       this.rivalry.step(this.couriers, this.time);
       this.events.push(...this.rivalry.events.splice(0));
     }
     this.peds.step(dt);
+    this.traffic.step(dt, this.time, this.couriers, this.roundElapsed, this.isRushHour, canMove);
+    this.events.push(...this.traffic.events.splice(0));
     if (canMove) {
       this.enf.step(this.couriers, this.time, dt);
       this.events.push(...this.enf.events.splice(0));
@@ -616,6 +636,8 @@ export class World {
       boxes: this.rivalry.boxes,
       bananas: this.rivalry.bananas,
       difficulty: this.difficulty,
+      npcs: this.traffic.npcs,
+      jams: this.traffic.jams,
     };
   }
 }
