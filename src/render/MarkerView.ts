@@ -41,7 +41,7 @@ export function visibleWanted(me: CourierState, couriers: CourierState[], cases:
   const range = alertAiSight(alertLevel);
   const mx = me.mode === 'ride' ? me.bike.x : me.x, mz = me.mode === 'ride' ? me.bike.z : me.z;
   return couriers.filter((c) => {
-    if (c.role !== 'courier' || c.protectedFor > 0 || !cases.some((k) => k.offenderId === c.id)) return false;
+    if (c.role !== 'courier' || !cases.some((k) => k.offenderId === c.id)) return false;
     const x = c.mode === 'ride' ? c.bike.x : c.x, z = c.mode === 'ride' ? c.bike.z : c.z;
     return Math.hypot(x - mx, z - mz) < range && lineOfSight(map, mx, mz, x, z);
   });
@@ -51,6 +51,10 @@ export function wantedMarkers(list: CourierState[], cases: Case[]): MarkerSpec[]
   return list.map((c) => {
     const n = cases.filter((k) => k.offenderId === c.id).length;
     const x = c.mode === 'ride' ? c.bike.x : c.x, z = c.mode === 'ride' ? c.bike.z : c.z;
+    if (c.protectedFor > 0) {
+      const sec = Math.ceil(c.protectedFor);
+      return { key: `wanted${c.id}-${n}-p${sec}`, pointId: -100000 - list.indexOf(c), color: '#8a8f98', kind: 'dropoff', label: `🛡️ 保護中 ${sec} 秒｜${c.name}（無法取締）`, pos: { x, z }, ringRadius: 2.5 } as MarkerSpec;
+    }
     return { key: `wanted${c.id}-${n}`, pointId: -100000 - list.indexOf(c), color: '#ff2d55', kind: 'dropoff', label: `🎯 通緝｜${c.name}（${n} 件）`, pos: { x, z }, ringRadius: 2.5 } as MarkerSpec;
   });
 }

@@ -255,7 +255,7 @@
       "medium": 15,
       "low": 10
     },
-    "caseExpireSec": 60,
+    "caseExpireSec": 99999,
     "repeatWindowSec": 10
   },
   "police": {
@@ -277,7 +277,8 @@
     "overloadUnitPoints": 20,
     "sirenHearRange": 150,
     "aiSightRange": 60,
-    "aiStartDelaySec": 2
+    "aiStartDelaySec": 2,
+    "hitInnocentPenalty": 50
   },
   "pedestrians": {
     "_說明": "每個街廓的路人數（依區域），走路速度、被撞飛的門檻速度",
@@ -378,8 +379,17 @@
   },
   "traffic": {
     "_說明": "路上的 NPC 汽車、機車與塞車事件。速度倍率乘上道路速限；jamSpeedRatio = 塞車路段只剩速限的 10%",
-    "cars": 50,
-    "scooters": 40,
+    "carRange": [
+      100,
+      120
+    ],
+    "scooterRange": [
+      100,
+      150
+    ],
+    "retargetSec": 20,
+    "spawnEverySec": 0.4,
+    "spawnAwayFrom": 80,
     "carSpeedMul": 0.8,
     "scooterSpeedMul": 0.9,
     "accel": 2.6,
@@ -392,20 +402,22 @@
     "yieldPull": 1.8,
     "unstickSec": 10,
     "jamStartSec": 120,
-    "jamCount": 3,
-    "jamRushCount": 5,
+    "jamCount": 5,
+    "jamRushCount": 8,
     "jamMinSec": 45,
     "jamMaxSec": 60,
     "jamSpeedRatio": 0.1,
     "jamMinLength": 50,
     "jamQueueSpacing": 6.5,
-    "laneSplitSpeed": 3.5
+    "laneSplitSpeed": 3.5,
+    "jamSpacing": 90
   },
   "knock": {
     "_說明": "走路的人被車撞飛的門檻速度（m/s）：警車、機車、路上的汽車機車",
     "carSpeed": 3,
     "bikeSpeed": 4,
     "npcSpeed": 3,
-    "npcScooterByPolice": 3
+    "npcScooterByPolice": 3,
+    "parkedBikeByPolice": 2
   }
 }

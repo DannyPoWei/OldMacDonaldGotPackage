@@ -103,6 +103,18 @@ export class Traffic {
   private nextId = 1;
   private nextJamId = 1;
   private jamCooldown = 0;
+  /** 空間格子：快速找附近的車（每步重建） */
+  private static CELL = 16;
+  private grid = new Map<number, Npc[]>();
+  private rebuildGrid() {
+    this.grid.clear();
+    const G = Traffic.CELL;
+    for (const n of this.npcs) {
+      const k = Math.floor(n.x / G) * 4096 + Math.floor(n.z / G);
+      const cell = this.grid.get(k);
+      if (cell) cell.push(n); else this.grid.set(k, [n]);
+    }
+  }
 
   constructor(private map: MapData, private nav: RoadNav, private rng: Rng) {}
 
@@ -215,24 +227,55 @@ export class Traffic {
   // 生成
   // ---------------------------------------------------------------------------
 
+  /** 目前要維持的車輛數（每隔一段時間隨機換一次，慢慢增減） */
+  private target = { car: 0, scooter: 0 };
+  private retargetAt = 0;
+  private spawnAcc = 0;
+
+  private pickTargets() {
+    const tc = CONFIG.traffic;
+    const r = (a: [number, number]) => Math.round(a[0] + this.rng.next() * (a[1] - a[0]));
+    this.target = { car: r(tc.carRange), scooter: r(tc.scooterRange) };
+  }
+
   reset() {
     this.npcs = [];
     this.jams = [];
     this.events = [];
     this.jamCooldown = 0;
-    const tc = CONFIG.traffic;
+    this.retargetAt = 0;
+    this.pickTargets();
     const ws = this.map.warehouseSpawn;
-    const total = tc.cars + tc.scooters;
-    let guard = 0;
-    while (this.npcs.length < total && guard++ < total * 30) {
-      const kind: NpcKind = this.npcs.length < tc.cars ? 'car' : 'scooter';
-      const a = this.nav.randomNode(() => this.rng.next());
-      const es = this.nav.nodes[a].edges.filter((e) => e.legal);
-      if (!es.length) continue;
-      const e = es[Math.floor(this.rng.next() * es.length)];
-      const n = this.spawnOnEdge(a, e.to, e.road, kind, this.rng.next(), false);
-      if (!n) continue;
-      if (Math.hypot(n.x - ws.x, n.z - ws.z) < 35) { this.npcs.pop(); continue; }
+    for (const kind of ['car', 'scooter'] as NpcKind[]) {
+      let made = 0, guard = 0;
+      while (made < this.target[kind] && guard++ < 4000) {
+        const a = this.nav.randomNode(() => this.rng.next());
+        const es = this.nav.nodes[a].edges.filter((e) => e.legal);
+        if (!es.length) continue;
+        const e = es[Math.floor(this.rng.next() * es.length)];
+        const n = this.spawnOnEdge(a, e.to, e.road, kind, this.rng.next(), false);
+        if (!n) continue;
+        if (Math.hypot(n.x - ws.x, n.z - ws.z) < 35) { this.npcs.pop(); continue; }
+        made++;
+      }
+    }
+  }
+
+  /** 車輛數慢慢往目標值增減：在離所有人夠遠的地方生出或收掉 */
+  private balance(dt: number, time: number, couriers: CourierState[]) {
+    const tc = CONFIG.traffic;
+    if (time >= this.retargetAt) { this.retargetAt = time + tc.retargetSec; this.pickTargets(); }
+    this.spawnAcc += dt;
+    if (this.spawnAcc < tc.spawnEverySec) return;
+    this.spawnAcc = 0;
+    const far = (x: number, z: number) => !couriers.some((c) => Math.hypot(c.x - x, c.z - z) < tc.spawnAwayFrom);
+    for (const kind of ['car', 'scooter'] as NpcKind[]) {
+      const have = this.npcs.filter((n) => n.kind === kind && !n.temp).length;
+      if (have < this.target[kind]) this.respawnFar(couriers, kind);
+      else if (have > this.target[kind]) {
+        const victim = this.npcs.find((n) => n.kind === kind && !n.temp && n.down <= 0 && far(n.x, n.z));
+        if (victim) victim.look = -1;
+      }
     }
   }
 
@@ -276,7 +319,16 @@ export class Traffic {
       const g = f - halfL - ol;
       if (g < best) best = g;
     };
-    for (const o of this.npcs) if (o.id !== skipNpc) test(o.x, o.z, HALF_W[o.kind], HALF_L[o.kind]);
+    const G = Traffic.CELL;
+    const r = Math.ceil((look + 3) / G);
+    const cx = Math.floor(x / G), cz = Math.floor(z / G);
+    for (let i = cx - r; i <= cx + r; i++) {
+      for (let j = cz - r; j <= cz + r; j++) {
+        const cell = this.grid.get(i * 4096 + j);
+        if (!cell) continue;
+        for (const o of cell) if (o.id !== skipNpc) test(o.x, o.z, HALF_W[o.kind], HALF_L[o.kind]);
+      }
+    }
     for (const c of couriers) {
       if (c.id === skipCourier) continue;
       const car = c.role === 'police';
@@ -290,6 +342,7 @@ export class Traffic {
     const tc = CONFIG.traffic;
     if (playing) this.stepJams(time, playTime, rush);
 
+    this.rebuildGrid();
     const sirens = couriers.filter((c) => c.role === 'police' && c.mode === 'ride' && c.siren);
     let respawn = 0;
     for (const n of this.npcs) {
@@ -374,18 +427,19 @@ export class Traffic {
     // 塞車臨時加的車，到路口就消失（look = -1 做記號）
     if (this.npcs.some((n) => n.look < 0)) this.npcs = this.npcs.filter((n) => n.look >= 0);
     for (let i = 0; i < respawn; i++) this.respawnFar(couriers);
+    this.balance(dt, time, couriers);
   }
 
   /** 在離所有人 80 公尺以外的地方補一台機車 */
-  private respawnFar(couriers: CourierState[]) {
+  private respawnFar(couriers: CourierState[], kind: NpcKind = 'scooter') {
     for (let tries = 0; tries < 30; tries++) {
       const a = this.nav.randomNode(() => this.rng.next());
       const es = this.nav.nodes[a].edges.filter((e) => e.legal);
       if (!es.length) continue;
       const e = es[Math.floor(this.rng.next() * es.length)];
       const nd = this.nav.nodes[a];
-      if (couriers.some((c) => Math.hypot(c.x - nd.x, c.z - nd.z) < 80)) continue;
-      if (this.spawnOnEdge(a, e.to, e.road, 'scooter', this.rng.next(), false)) return;
+      if (couriers.some((c) => Math.hypot(c.x - nd.x, c.z - nd.z) < CONFIG.traffic.spawnAwayFrom)) continue;
+      if (this.spawnOnEdge(a, e.to, e.road, kind, this.rng.next(), false)) return;
     }
   }
 
@@ -449,7 +503,7 @@ export class Traffic {
       const mx = (A.x + B.x) / 2, mz = (A.z + B.z) / 2;
       if (Math.hypot(mx - ws.x, mz - ws.z) < 60) continue;
       // 離其他塞車太近也不要
-      if (this.jams.some((j) => Math.hypot((j.x0 + j.x1) / 2 - mx, (j.z0 + j.z1) / 2 - mz) < 120)) continue;
+      if (this.jams.some((j) => Math.hypot((j.x0 + j.x1) / 2 - mx, (j.z0 + j.z1) / 2 - mz) < tc.jamSpacing)) continue;
       const kinds: JamKind[] = ['roadwork', 'accident', 'procession', 'garbage'];
       const kind = kinds[Math.floor(this.rng.next() * kinds.length)];
       const d = this.dir(a, e.to);

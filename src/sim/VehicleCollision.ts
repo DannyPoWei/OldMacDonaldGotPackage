@@ -36,6 +36,10 @@ export interface VehicleHit {
   impact: number;
   /** 誰撞誰（往對方衝得比較快的那個）；車撞人時是車 */
   aggressor: string;
+  /** 被撞的人摔車或被撞飛 */
+  downed?: boolean;
+  /** 撞倒的是停著的機車 */
+  parked?: boolean;
 }
 
 export function collideVehicles(couriers: CourierState[], map: MapData): VehicleHit[] {
@@ -68,6 +72,27 @@ export function collideVehicles(couriers: CourierState[], map: MapData): Vehicle
         }
       }
       if (best <= 0) continue;
+      // 警車撞停好的機車（車主在走路）：機車被撞倒、推開
+      {
+        const [car, bike, sgn] = A.car && A.movable && !B.movable && !B.car ? [A, B, 1] : B.car && B.movable && !A.movable && !A.car ? [B, A, -1] : [null, null, 0];
+        if (car && bike && bike.c.mode === 'walk' && !bike.c.impounded) {
+          // n 從 B 指向 A；機車要往「遠離警車」的方向推
+          const ux = -nx * sgn, uz = -nz * sgn;
+          const ck = car.c.bike, bk = bike.c.bike;
+          const vn = (Math.sin(ck.heading) * ux + Math.cos(ck.heading) * uz) * ck.speed;
+          bk.x += ux * (best + 0.05); bk.z += uz * (best + 0.05);
+          const r = resolveCircle(map, bk.x, bk.z, 0.5);
+          bk.x = r.x; bk.z = r.z;
+          if (vn > CONFIG.knock.parkedBikeByPolice) {
+            if (bk.fallen === 0) {
+              bk.fallen = (Math.sin(bk.heading) * uz - Math.cos(bk.heading) * ux) > 0 ? 1 : -1;
+              hits.push({ a: car.c.id, b: bike.c.id, impact: vn, aggressor: car.c.id, parked: true });
+            }
+            ck.speed *= 0.9;
+          }
+          continue;
+        }
+      }
       // 推開（按質量分配）
       const wsum = A.invMass + B.invMass;
       const pa = best * (A.invMass / wsum), pb = best * (B.invMass / wsum);
@@ -94,7 +119,7 @@ export function collideVehicles(couriers: CourierState[], map: MapData): Vehicle
         if (A.movable && !A.car && impact >= thA) { crashCourier(A.c, nx, nz, impact); crashed = true; }
         if (B.movable && !B.car && impact >= thB) { crashCourier(B.c, -nx, -nz, impact); crashed = true; }
         const appA = -(va.x * nx + va.z * nz), appB = vb.x * nx + vb.z * nz;
-        if (crashed || impact > 3) hits.push({ a: A.c.id, b: B.c.id, impact, aggressor: appA >= appB ? A.c.id : B.c.id });
+        if (crashed || impact > 3) hits.push({ a: A.c.id, b: B.c.id, impact, aggressor: appA >= appB ? A.c.id : B.c.id, downed: crashed });
       }
     }
   }
@@ -125,7 +150,7 @@ export function collideVehicles(couriers: CourierState[], map: MapData): Vehicle
             const kl = Math.hypot(kx, kz) || 1;
             knockWalker(w, kx / kl, kz / kl, Math.abs(ck.speed));
             ck.speed *= car.car ? 0.85 : 0.6;
-            hits.push({ a: car.c.id, b: w.id, impact: vn, aggressor: car.c.id });
+            hits.push({ a: car.c.id, b: w.id, impact: vn, aggressor: car.c.id, downed: true });
             break;
           }
           if (vn > 2 && w.bumped <= 0) w.bumped = 0.5;

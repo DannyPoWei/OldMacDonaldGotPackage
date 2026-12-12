@@ -31,6 +31,8 @@ export type GameEvent =
   | { type: 'rushHour' }
   | { type: 'crash'; courierId: string }
   | { type: 'vehicleHit'; a: string; b: string; impact: number }
+  | { type: 'policeFoul'; policeId: string; courierId: string; penalty: number }
+  | { type: 'bikeKnocked'; policeId: string; courierId: string }
   | { type: 'alertUp'; level: number }
   | EnforcementEvent
   | RivalryEvent;
@@ -69,7 +71,8 @@ export type Interaction =
   | { kind: 'payTow' }
   | { kind: 'pickupDropped'; drop: DroppedCargo }
   | { kind: 'ticket'; target: CourierState; cases: number }
-  | { kind: 'ticketNeedWalk'; target: CourierState };
+  | { kind: 'ticketNeedWalk'; target: CourierState }
+  | { kind: 'ticketProtected'; target: CourierState };
 
 
 const RECIPIENTS = ['阿嬤', '林先生', '老闆娘', '小朋友', '工讀生', '張太太', '大學生', '阿伯'];
@@ -269,7 +272,18 @@ export class World {
         // 撞貨：撞上載著貨的對手，對手掉一件貨
         const att = this.couriers.find((c) => c.id === h.aggressor);
         const vic = this.couriers.find((c) => c.id === (h.aggressor === h.a ? h.b : h.a));
+        if (h.parked) {
+          if (att && vic) this.events.push({ type: 'bikeKnocked', policeId: att.id, courierId: vic.id });
+          continue;
+        }
         if (att && vic && (vic.mode === 'ride' || vic.mode === 'crashed')) this.rivalry.ram(att, vic, h.impact, this.time);
+        // 警察撞倒沒有違規（沒有待處理案件）的送貨員：扣分
+        if (h.downed && att && vic && att.role === 'police' && vic.role === 'courier' && this.enf.pendingFor(vic.id).length === 0) {
+          const pen = CONFIG.police.hitInnocentPenalty;
+          att.score -= pen;
+          setNotice(att, `撞倒守法的${vic.name}！−${pen} 分`, 2.5);
+          this.events.push({ type: 'policeFoul', policeId: att.id, courierId: vic.id, penalty: pen });
+        }
       }
       this.traffic.collide(this.couriers);
       this.rivalry.step(this.couriers, this.time);
@@ -442,8 +456,15 @@ export class World {
 
   /** 警察：附近有沒有可以開單的送貨員 */
   private findTicket(c: CourierState): Interaction | null {
-    const t = this.enf.ticketTarget(c, this.couriers, alertTicketRange(this.enf.alertLevel));
-    if (!t) return null;
+    const range = alertTicketRange(this.enf.alertLevel);
+    const t = this.enf.ticketTarget(c, this.couriers, range);
+    if (!t) {
+      // 旁邊有通緝犯但還在保護時間內：提示「無法取締」
+      const px = c.mode === 'ride' ? c.bike.x : c.x, pz = c.mode === 'ride' ? c.bike.z : c.z;
+      const p = this.couriers.find((o) => o.role === 'courier' && o.protectedFor > 0 && this.enf.pendingFor(o.id).length > 0 &&
+        Math.hypot((o.mode === 'ride' ? o.bike.x : o.x) - px, (o.mode === 'ride' ? o.bike.z : o.z) - pz) <= range + 4);
+      return p ? { kind: 'ticketProtected', target: p } : null;
+    }
     // 不管對方騎車或走路，警察都要下車才能開單
     if (c.mode !== 'walk') return { kind: 'ticketNeedWalk', target: t };
     return { kind: 'ticket', target: t, cases: this.enf.pendingFor(t.id).length };

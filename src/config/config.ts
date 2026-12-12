@@ -51,7 +51,7 @@ export interface GameConfig {
     carMaxSpeed: number; carAcceleration: number; carTurnRate: number; carRadius: number; sirenSpeedBonus: number;
     ticketRange: number; walkSpeedMul: number; ticketFreezeSec: number; protectionSec: number;
     flagrantRange: number; peacePointsPerSec: number; pointsPerCase: number; flagrantBonus: number; repeatBonus: number;
-    overloadUnitPoints: number; sirenHearRange: number; aiSightRange: number; aiStartDelaySec: number;
+    overloadUnitPoints: number; hitInnocentPenalty: number; sirenHearRange: number; aiSightRange: number; aiStartDelaySec: number;
   };
   pedestrians: { perBlock: Record<ZoneKind, number>; speed: [number, number]; hitSpeed: number; hitRadius: number };
   alert: {
@@ -66,9 +66,10 @@ export interface GameConfig {
     ramImpact: number; ramCooldownSec: number; reportRange: number; reportWindowSec: number; reportsPerRound: number;
     reportReward: number; droppedPickupRange: number;
   };
-  knock: { carSpeed: number; bikeSpeed: number; npcSpeed: number; npcScooterByPolice: number };
+  knock: { carSpeed: number; bikeSpeed: number; npcSpeed: number; npcScooterByPolice: number; parkedBikeByPolice: number };
   traffic: {
-    cars: number; scooters: number; carSpeedMul: number; scooterSpeedMul: number; accel: number; brake: number;
+    carRange: [number, number]; scooterRange: [number, number]; retargetSec: number; spawnEverySec: number; spawnAwayFrom: number;
+    jamSpacing: number; carSpeedMul: number; scooterSpeedMul: number; accel: number; brake: number;
     carGap: number; scooterGap: number; lookAhead: number; turnSpeed: number; yieldRange: number; yieldPull: number; unstickSec: number;
     jamStartSec: number; jamCount: number; jamRushCount: number; jamMinSec: number; jamMaxSec: number; jamSpeedRatio: number;
     jamMinLength: number; jamQueueSpacing: number; laneSplitSpeed: number;

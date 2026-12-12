@@ -103,8 +103,10 @@ export class RoundUi {
     let html = `<div class="o-title">通緝名單 <span class="load">${rows.length ? `${rows.length} 人` : '治安良好 +2/秒'}</span></div>`;
     if (!rows.length) html += '<div class="o-empty">目前沒有人被報案，開著警車巡邏吧！</div>';
     for (const r of rows.slice(0, 4)) {
-      const where = r.seen ? `<b class="urgent">🎯 看得到</b> ${r.arrow} ${Math.round(r.dist)}m` : `📍 ${r.arrow} ${Math.round(r.dist)}m`;
-      html += `<div class="order" style="border-color:${r.seen ? '#ff2d55' : '#ff9f1a'}"><div class="o-top"><span class="o-dot" style="background:${r.who?.color ?? '#999'}"></span>` +
+      const prot = r.who && r.who.protectedFor > 0 ? Math.ceil(r.who.protectedFor) : 0;
+      const where = prot ? `<span class="muted">🛡️ 保護中 ${prot} 秒・無法取締</span>`
+        : r.seen ? `<b class="urgent">🎯 看得到</b> ${r.arrow} ${Math.round(r.dist)}m` : `📍 ${r.arrow} ${Math.round(r.dist)}m`;
+      html += `<div class="order" style="border-color:${prot ? '#8a8f98' : r.seen ? '#ff2d55' : '#ff9f1a'}"><div class="o-top"><span class="o-dot" style="background:${r.who?.color ?? '#999'}"></span>` +
         `<span class="o-item">${r.who?.name ?? '?'}</span>${where}<span class="o-pts">${r.ks.length} 件</span></div></div>`;
     }
     if (rows.length > 4) html += `<div class="o-route">還有 ${rows.length - 4} 人…</div>`;
@@ -334,6 +336,14 @@ export class RoundUi {
           else if (victim && snap?.couriers.find((c) => c.id === victim)?.knock) this.toast(`💥 把${nameOf(victim)}撞飛了！`, 'deliver');
           break;
         }
+        case 'policeFoul':
+          if (e.policeId === meId) this.toast(`🚫 撞倒守法的${nameOf(e.courierId)}！<span class="big-pts">−${e.penalty}</span>`, 'urgent');
+          else if (e.courierId === meId) this.toast(`🚓 警察撞倒守法的你，被扣 ${e.penalty} 分`, 'muted');
+          break;
+        case 'bikeKnocked':
+          if (e.courierId === meId) this.toast('🚓💥 你停著的機車被警車撞倒了！', 'urgent');
+          else if (e.policeId === meId) this.toast(`💥 撞倒${nameOf(e.courierId)}停著的機車`, 'muted');
+          break;
         case 'npcKnocked':
           if (e.byId === meId) this.toast('🚓💥 把路上的機車撞倒了', 'muted');
           break;
