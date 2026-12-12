@@ -21,15 +21,33 @@ export interface MarkerSpec {
   ringRadius?: number;
 }
 
-/** 警察：報案地點（圈的位置固定在報案當下）；顯示時間到就不畫 */
+/** 「35 秒前」「2 分鐘前」（超過 30 秒以 5 秒為單位，標籤才不會每秒重畫） */
+export function agoText(sec: number) {
+  const s = Math.max(0, Math.floor(sec));
+  if (s < 30) return `${s} 秒前`;
+  if (s < 60) return `${Math.floor(s / 5) * 5} 秒前`;
+  return `${Math.floor(s / 60)} 分鐘前`;
+}
+
+/**
+ * 警察：每個通緝犯在「最近一次報案的地點」都有光柱（圈的位置固定在報案當下），
+ * 標出違規、累犯和是多久以前報的。剛報案時是紅色；超過顯示時間變成橘色的「舊線索」。
+ */
 export function caseMarkers(cases: Case[], couriers: CourierState[], time: number): MarkerSpec[] {
-  const out: MarkerSpec[] = [];
+  const latest = new Map<string, Case>();
   for (const k of cases) {
-    if (k.showUntil < time) continue;
+    const o = latest.get(k.offenderId);
+    if (!o || k.createdAt > o.createdAt) latest.set(k.offenderId, k);
+  }
+  const out: MarkerSpec[] = [];
+  for (const k of latest.values()) {
     const who = couriers.find((c) => c.id === k.offenderId)?.name ?? '?';
+    const fresh = k.showUntil >= time;
+    const ago = agoText(time - k.createdAt);
+    const n = cases.filter((c) => c.offenderId === k.offenderId).length;
     out.push({
-      key: `case${k.id}`, pointId: -k.id, color: k.repeat ? '#ff2d55' : '#ff3b30', kind: 'dropoff',
-      label: `🚨 ${VIOLATIONS[k.type].name}｜${who}${k.repeat ? '（累犯）' : ''}`,
+      key: `case${k.id}-${ago}`, pointId: -k.id, color: fresh ? (k.repeat ? '#ff2d55' : '#ff3b30') : '#ff9f1a', kind: 'dropoff',
+      label: `${fresh ? '🚨' : '🔎 舊線索'}｜${who} ${VIOLATIONS[k.type].name}${n > 1 ? `（共 ${n} 件）` : ''}｜${ago}`,
       pos: { x: k.x, z: k.z }, ringRadius: k.radius,
     });
   }

@@ -6,6 +6,7 @@ import type { GameEvent, WorldSnapshot } from '../sim/World';
 import type { Case } from '../sim/Enforcement';
 import { VIOLATIONS } from '../sim/Violations';
 import { ITEM_NAMES } from '../sim/Rivalry';
+import { agoText } from '../render/MarkerView';
 import { JAM_NAMES } from '../sim/Traffic';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -103,19 +104,19 @@ export class RoundUi {
       const x = seen && who ? (who.mode === 'ride' ? who.bike.x : who.x) : last.x;
       const z = seen && who ? (who.mode === 'ride' ? who.bike.z : who.z) : last.z;
       const dist = Math.hypot(x - mx, z - mz);
-      return { who, ks, seen, dist, arrow: this.arrowTo(x - mx, z - mz), fine: ks.reduce((s, k) => s + k.fine, 0) };
+      return { who, ks, seen, last, dist, arrow: this.arrowTo(x - mx, z - mz), fine: ks.reduce((s, k) => s + k.fine, 0) };
     }).sort((a, b) => Number(b.seen) - Number(a.seen) || a.dist - b.dist);
     let html = `<div class="o-title">通緝名單 <span class="load">${rows.length ? `${rows.length} 人` : '治安良好 +2/秒'}</span></div>`;
     if (!rows.length) html += '<div class="o-empty">目前沒有人被報案，開著警車巡邏吧！</div>';
     for (const r of rows.slice(0, 4)) {
       const prot = r.who && r.who.protectedFor > 0 ? Math.ceil(r.who.protectedFor) : 0;
       const where = prot ? `<span class="muted">🛡️ 保護中 ${prot} 秒・無法取締</span>`
-        : r.seen ? `<b class="urgent">🎯 看得到</b> ${r.arrow} ${Math.round(r.dist)}m` : `📍 ${r.arrow} ${Math.round(r.dist)}m`;
+        : r.seen ? `<b class="urgent">🎯 看得到</b> ${r.arrow} ${Math.round(r.dist)}m` : `📍 ${r.arrow} ${Math.round(r.dist)}m <small>${agoText(snap.time - r.last.createdAt)}</small>`;
       html += `<div class="order" style="border-color:${prot ? '#8a8f98' : r.seen ? '#ff2d55' : '#ff9f1a'}"><div class="o-top"><span class="o-dot" style="background:${r.who?.color ?? '#999'}"></span>` +
         `<span class="o-item">${r.who?.name ?? '?'}</span>${where}<span class="o-pts">${r.ks.length} 件</span></div></div>`;
     }
     if (rows.length > 4) html += `<div class="o-route">還有 ${rows.length - 4} 人…</div>`;
-    html += '<div class="o-foot">下車走到 6 公尺內按 E 開單｜Tab 隱藏</div>';
+    html += '<div class="o-foot">📍 是最近一次報案的位置（現場有光柱）｜下車走到 6 公尺內按 E 開單</div>';
     if (html !== this.lastOrdersHtml) {
       this.orders.innerHTML = html;
       this.lastOrdersHtml = html;

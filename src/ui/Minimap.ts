@@ -89,19 +89,34 @@ export class Minimap {
     }
   }
 
-  /** 警察：報案圓圈（固定在報案位置；累犯會閃） */
+  /** 警察：報案圓圈（固定在報案位置；累犯會閃）。過了顯示時間，每人最近一次報案改畫橘色虛線圈（舊線索） */
   private drawCases(ctx: CanvasRenderingContext2D, cases: Case[], time: number, lw: number) {
+    const latest = new Map<string, Case>();
     for (const k of cases) {
-      if (k.showUntil < time) continue;
+      const o = latest.get(k.offenderId);
+      if (!o || k.createdAt > o.createdAt) latest.set(k.offenderId, k);
+    }
+    for (const k of cases) {
       const [x, y] = this.toPx(k.x, k.z);
-      const blink = k.repeat ? 0.35 + 0.35 * (Math.sin(time * 10) > 0 ? 1 : 0) : 0.3;
-      ctx.fillStyle = `rgba(255,59,48,${blink})`;
-      ctx.strokeStyle = '#ff3b30';
-      ctx.lineWidth = lw;
+      const r = Math.max(k.radius * this.scale, 6 * lw);
       ctx.beginPath();
-      ctx.arc(x, y, Math.max(k.radius * this.scale, 6 * lw), 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      if (k.showUntil >= time) {
+        const blink = k.repeat ? 0.35 + 0.35 * (Math.sin(time * 10) > 0 ? 1 : 0) : 0.3;
+        ctx.fillStyle = `rgba(255,59,48,${blink})`;
+        ctx.strokeStyle = '#ff3b30';
+        ctx.lineWidth = lw;
+        ctx.fill();
+        ctx.stroke();
+      } else if (latest.get(k.offenderId) === k) {
+        ctx.fillStyle = 'rgba(255,159,26,0.15)';
+        ctx.strokeStyle = '#ff9f1a';
+        ctx.lineWidth = lw;
+        ctx.setLineDash([4 * lw, 3 * lw]);
+        ctx.fill();
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
     }
   }
 
