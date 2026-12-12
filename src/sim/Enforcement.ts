@@ -31,6 +31,8 @@ export interface Case {
   flagrant: boolean;
   /** 累犯：10 秒內被報 2 次以上，圓圈閃爍 */
   repeat: boolean;
+  /** 警察到舊線索現場按 E 清掉了（光柱和小地圖圈不再顯示，人還在通緝名單上） */
+  clueCleared?: boolean;
 }
 
 /** 拖吊：違停被報案後，拖吊車在 dueAt 到達；機車還停在原地就拖走 */
@@ -123,8 +125,11 @@ export class Enforcement {
 
     // 新成立的違規
     for (const c of couriersOnly) {
+      // 剛被開過單的保護時間內：違規不算、也不會成案（違規次數從 0 重新算）
+      if (c.protectedFor > 0) continue;
       for (const v of c.violations.justCommitted) {
         c.stats.violations++;
+        c.strikes++;
         this.onViolation(c, v, police, time);
       }
       // 超載是持續狀態：每遇到新的路人都可能再被報
@@ -310,6 +315,33 @@ export class Enforcement {
     return v.type;
   }
 
+  /** 每個通緝犯最近一次的案件 */
+  latestCases() {
+    const latest = new Map<string, Case>();
+    for (const k of this.cases) {
+      const o = latest.get(k.offenderId);
+      if (!o || k.createdAt > o.createdAt) latest.set(k.offenderId, k);
+    }
+    return latest;
+  }
+
+  /** 警察站在某個舊線索（已過顯示時間、還沒清掉）的圈裡：回傳那個案件 */
+  clueAt(police: CourierState, time: number): Case | null {
+    const px = police.mode === 'ride' ? police.bike.x : police.x, pz = police.mode === 'ride' ? police.bike.z : police.z;
+    let best: Case | null = null, bd = Infinity;
+    for (const k of this.latestCases().values()) {
+      if (k.clueCleared || k.showUntil >= time) continue;
+      const d = Math.hypot(k.x - px, k.z - pz);
+      if (d <= k.radius && d < bd) { best = k; bd = d; }
+    }
+    return best;
+  }
+
+  /** 清掉某人的舊線索（之後有新的報案才會再出現光柱） */
+  clearClue(offenderId: string) {
+    for (const k of this.cases) if (k.offenderId === offenderId) k.clueCleared = true;
+  }
+
   /** 開罰單：結清所有案件，扣分、扣押貨物、保護時間 */
   issueTicket(police: CourierState, c: CourierState, onSeized: (orders: Order[]) => void) {
     const pcfg = CONFIG.police;
@@ -339,6 +371,8 @@ export class Enforcement {
     c.stats.finesPaid += paid;
     c.frozen = pcfg.ticketFreezeSec;
     c.protectedFor = pcfg.protectionSec;
+    c.strikes = 0;
+    this.lastViol.delete(c.id);
     c.pendingDismount = false;
     police.score += points;
     police.stats.tickets += mine.length;

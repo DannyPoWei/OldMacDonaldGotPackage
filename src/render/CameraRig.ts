@@ -22,6 +22,8 @@ export class CameraRig {
   private pos = new Vector3();
   private target = new Vector3();
   private initialized = false;
+  /** 右鍵拖曳剛結束多久內還算在拖（拖曳時每格 dx 不一定都有值） */
+  private dragHold = 0;
 
   constructor(scene: Scene, private map: MapData) {
     this.camera = new TargetCamera('cam', new Vector3(0, 10, -10), scene);
@@ -81,6 +83,7 @@ export class CameraRig {
 
     // 視角只跟著右鍵拖曳轉動；騎車轉彎時視角不會自己轉（按 V 可一次轉到車後方）
     this.yaw += mouse.dx * cc.rotateSpeed;
+    this.dragHold = mouse.dx !== 0 ? cc.dragAvoidResumeSec : Math.max(0, this.dragHold - dt);
     if (this.snapBehind) {
       this.snapTarget = riding ? c.bike.heading : c.heading;
       this.snapBehind = false;
@@ -106,7 +109,9 @@ export class CameraRig {
       // 招牌和遮雨棚會從牆面突出約 1.3 公尺，所以建築物外擴一圈也算擋住，
       // 不然攝影機會卡在招牌中間，畫面上出現細長的色條（v0.2.4 修正）。
       // 角色本身若站在外擴範圍裡（例如在門口按門鈴），一開始那段不算。
-      desired = this.clipToBuildings(tgt, desired);
+      // v0.5.3（Danny）：右鍵拖曳視角時不閃建築、不自動拉近。要改回以前的方式，把 camera.buildingAvoid 設成 "always"。
+      const avoid = cc.buildingAvoid === 'always' || (cc.buildingAvoid === 'notWhileDragging' && this.dragHold <= 0);
+      if (avoid) desired = this.clipToBuildings(tgt, desired);
     }
 
     if (!this.initialized) {

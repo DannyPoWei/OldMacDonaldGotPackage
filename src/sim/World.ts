@@ -72,7 +72,8 @@ export type Interaction =
   | { kind: 'pickupDropped'; drop: DroppedCargo }
   | { kind: 'ticket'; target: CourierState; cases: number }
   | { kind: 'ticketNeedWalk'; target: CourierState }
-  | { kind: 'ticketProtected'; target: CourierState };
+  | { kind: 'ticketProtected'; target: CourierState }
+  | { kind: 'clearClue'; target: CourierState };
 
 
 const RECIPIENTS = ['阿嬤', '林先生', '老闆娘', '小朋友', '工讀生', '張太太', '大學生', '阿伯'];
@@ -299,7 +300,7 @@ export class World {
       this.events.push(...this.enf.events.splice(0));
       // 警戒等級：送貨員違規越多，警察越強
       const couriers = this.couriers.filter((c) => c.role === 'courier');
-      const lv = alertLevelFor(couriers.reduce((s, c) => s + c.stats.violations, 0), couriers.length);
+      const lv = alertLevelFor(couriers.reduce((s, c) => s + c.strikes, 0), couriers.length);
       if (lv > this.enf.alertLevel) this.events.push({ type: 'alertUp', level: lv });
       this.enf.alertLevel = lv;
       const mul = alertSpeedMul(lv);
@@ -488,6 +489,8 @@ export class World {
   }
 
   /** 警察：附近有沒有可以開單的送貨員 */
+  private clueCd = new Map<string, number>();
+
   private findTicket(c: CourierState): Interaction | null {
     const range = alertTicketRange(this.enf.alertLevel);
     const t = this.enf.ticketTarget(c, this.couriers, range);
@@ -496,7 +499,11 @@ export class World {
       const px = c.mode === 'ride' ? c.bike.x : c.x, pz = c.mode === 'ride' ? c.bike.z : c.z;
       const p = this.couriers.find((o) => o.role === 'courier' && o.protectedFor > 0 && this.enf.pendingFor(o.id).length > 0 &&
         Math.hypot((o.mode === 'ride' ? o.bike.x : o.x) - px, (o.mode === 'ride' ? o.bike.z : o.z) - pz) <= range + 4);
-      return p ? { kind: 'ticketProtected', target: p } : null;
+      if (p) return { kind: 'ticketProtected', target: p };
+      // 站在舊線索的圈裡：按 E 清掉
+      const k = this.enf.clueAt(c, this.time);
+      const who = k && this.couriers.find((o) => o.id === k.offenderId);
+      return who ? { kind: 'clearClue', target: who } : null;
     }
     // 不管對方騎車或走路，警察都要下車才能開單
     if (c.mode !== 'walk') return { kind: 'ticketNeedWalk', target: t };
@@ -512,6 +519,14 @@ export class World {
     if (!f || !input.interactHeld) return;
     if (f.kind === 'ticketNeedWalk') {
       if (c.noticeTimer <= 0) setNotice(c, '要先下車（按 F）才能開單');
+      return;
+    }
+    if (f.kind === 'clearClue') {
+      // 按一下清一條（按住不會連續清掉疊在一起的好幾條）
+      if ((this.clueCd.get(c.id) ?? 0) > this.time) return;
+      this.clueCd.set(c.id, this.time + 0.8);
+      this.enf.clearClue(f.target.id);
+      setNotice(c, `清掉${f.target.name}的舊線索（還在通緝名單上）`, 2.5);
       return;
     }
     if (f.kind !== 'ticket') return;

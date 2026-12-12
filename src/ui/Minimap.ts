@@ -108,7 +108,7 @@ export class Minimap {
         ctx.lineWidth = lw;
         ctx.fill();
         ctx.stroke();
-      } else if (latest.get(k.offenderId) === k) {
+      } else if (latest.get(k.offenderId) === k && !k.clueCleared) {
         ctx.fillStyle = 'rgba(255,159,26,0.15)';
         ctx.strokeStyle = '#ff9f1a';
         ctx.lineWidth = lw;

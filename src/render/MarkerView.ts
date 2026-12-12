@@ -41,6 +41,7 @@ export function caseMarkers(cases: Case[], couriers: CourierState[], time: numbe
   }
   const out: MarkerSpec[] = [];
   for (const k of latest.values()) {
+    if (k.clueCleared) continue;
     const who = couriers.find((c) => c.id === k.offenderId)?.name ?? '?';
     const fresh = k.showUntil >= time;
     const ago = agoText(time - k.createdAt);

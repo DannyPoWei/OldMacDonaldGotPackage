@@ -111,12 +111,12 @@ export class RoundUi {
     for (const r of rows.slice(0, 4)) {
       const prot = r.who && r.who.protectedFor > 0 ? Math.ceil(r.who.protectedFor) : 0;
       const where = prot ? `<span class="muted">🛡️ 保護中 ${prot} 秒・無法取締</span>`
-        : r.seen ? `<b class="urgent">🎯 看得到</b> ${r.arrow} ${Math.round(r.dist)}m` : `📍 ${r.arrow} ${Math.round(r.dist)}m <small>${agoText(snap.time - r.last.createdAt)}</small>`;
+        : r.seen ? `<b class="urgent">🎯 看得到</b> ${r.arrow} ${Math.round(r.dist)}m` : r.last.clueCleared ? `<small>線索已清除・等新報案</small>` : `📍 ${r.arrow} ${Math.round(r.dist)}m <small>${agoText(snap.time - r.last.createdAt)}</small>`;
       html += `<div class="order" style="border-color:${prot ? '#8a8f98' : r.seen ? '#ff2d55' : '#ff9f1a'}"><div class="o-top"><span class="o-dot" style="background:${r.who?.color ?? '#999'}"></span>` +
         `<span class="o-item">${r.who?.name ?? '?'}</span>${where}<span class="o-pts">${r.ks.length} 件</span></div></div>`;
     }
     if (rows.length > 4) html += `<div class="o-route">還有 ${rows.length - 4} 人…</div>`;
-    html += '<div class="o-foot">📍 是最近一次報案的位置（現場有光柱）｜下車走到 6 公尺內按 E 開單</div>';
+    html += '<div class="o-foot">📍 最近一次報案的位置（現場有光柱）｜下車走到 6 公尺內按 E 開單｜舊線索走進圈裡按 E 清掉</div>';
     if (html !== this.lastOrdersHtml) {
       this.orders.innerHTML = html;
       this.lastOrdersHtml = html;

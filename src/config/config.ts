@@ -95,6 +95,8 @@ export interface GameConfig {
   camera: {
     rideDistance: number; rideHeight: number; walkDistance: number; walkHeight: number;
     followSharpness: number; minZoom: number; maxZoom: number; topDownHeight: number; fov: number; rotateSpeed: number;
+    /** 鏡頭閃建築（自動拉近）：always 一直閃（v0.5.2 以前）、notWhileDragging 右鍵拖曳時不閃、never 都不閃 */
+    buildingAvoid: 'always' | 'notWhileDragging' | 'never'; dragAvoidResumeSec: number;
   };
   minimap: { defaultMeters: number; minMeters: number; maxMeters: number };
 }

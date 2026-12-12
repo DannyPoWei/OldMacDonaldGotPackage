@@ -97,7 +97,7 @@
     "tiers": [
       {
         "weight": 1,
-        "base": 80,
+        "base": 100,
         "name": "小件",
         "examples": [
           "信件",
@@ -108,7 +108,7 @@
       },
       {
         "weight": 2,
-        "base": 170,
+        "base": 210,
         "name": "中件",
         "examples": [
           "紙箱",
@@ -119,7 +119,7 @@
       },
       {
         "weight": 3,
-        "base": 270,
+        "base": 340,
         "name": "大件",
         "examples": [
           "電風扇",
@@ -130,7 +130,7 @@
       },
       {
         "weight": 4,
-        "base": 380,
+        "base": 480,
         "name": "重件",
         "examples": [
           "冰箱",
@@ -216,7 +216,9 @@
     "maxZoom": 3.5,
     "topDownHeight": 70,
     "fov": 1.0,
-    "rotateSpeed": 0.006
+    "rotateSpeed": 0.006,
+    "buildingAvoid": "notWhileDragging",
+    "dragAvoidResumeSec": 0.35
   },
   "minimap": {
     "defaultMeters": 180,
@@ -278,7 +280,7 @@
     "sirenHearRange": 150,
     "aiSightRange": 60,
     "aiStartDelaySec": 2,
-    "hitInnocentPenalty": 50
+    "hitInnocentPenalty": 100
   },
   "pedestrians": {
     "_說明": "每個街廓的路人數（依區域），走路速度、被撞飛的門檻速度",

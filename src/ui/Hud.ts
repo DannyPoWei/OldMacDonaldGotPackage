@@ -122,6 +122,8 @@ export class Hud {
       hint = `🚨 按 <b>E</b> 開罰單：${action.target.name}（${action.cases} 件案件）`;
     } else if (playing && action && action.kind === 'ticketProtected') {
       hint = `🛡️ ${action.target.name}剛被開過單，保護中 ${Math.ceil(action.target.protectedFor)} 秒，<b>無法取締</b>`;
+    } else if (playing && action && action.kind === 'clearClue') {
+      hint = `🔎 這裡是${action.target.name}的舊線索，人已經不在了。按 <b>E</b> 清掉這條線索`;
     } else if (playing && action && action.kind === 'ticketNeedWalk') {
       hint = `🚨 ${action.target.name}就在旁邊！按 <b>F</b> 下車，走過去按 E 開單`;
     } else if (playing && action && action.kind === 'pickupDropped') {

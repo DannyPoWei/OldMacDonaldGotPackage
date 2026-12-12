@@ -87,6 +87,8 @@ export interface CourierState {
   frozen: number;
   /** 開單後的保護時間（秒），期間不能再被開單 */
   protectedFor: number;
+  /** 還沒被開單的違規次數（開單後清 0；警戒等級用這個算） */
+  strikes: number;
   /** 機車被拖到拖吊場，付錢之前不能騎 */
   impounded: boolean;
   mode: CourierMode;
@@ -146,7 +148,7 @@ export interface CourierState {
 export function createCourier(id: string, name: string, color: string, x: number, z: number, heading: number): CourierState {
   return {
     id, name, color,
-    role: 'courier', ai: false, siren: false, lastHornCount: 0, frozen: 0, protectedFor: 0, impounded: false,
+    role: 'courier', ai: false, siren: false, lastHornCount: 0, frozen: 0, protectedFor: 0, strikes: 0, impounded: false,
     mode: 'ride', modeProgress: 1,
     x, z, y: 0, heading, walkSpeed: 0,
     bike: { x, z, heading, speed: 0, boostEnergy: 1, boosting: false, boostEmpty: false, fallen: 0, lean: 0, color },
