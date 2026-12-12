@@ -54,6 +54,10 @@ export interface GameConfig {
     overloadUnitPoints: number; sirenHearRange: number; aiSightRange: number; aiStartDelaySec: number;
   };
   pedestrians: { perBlock: Record<ZoneKind, number>; speed: [number, number]; hitSpeed: number; hitRadius: number };
+  alert: {
+    violationsPerLevel: number; maxLevel: number; speedPerLevel: number; ticketHoldReducePerLevel: number;
+    circleShrinkPerLevel: number; aiDelayReducePerLevel: number; aiSightPerLevel: number;
+  };
   tow: { redLineDelaySec: number; normalDelaySec: number; fee: number; yardRange: number };
   bots: { count: number; redLightRunChance: number; parkChance: number; parkSec: [number, number] };
   cargo: {

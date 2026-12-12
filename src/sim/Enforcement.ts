@@ -1,3 +1,4 @@
+import { alertCircleScale } from './Alert';
 import { CONFIG } from '../config/config';
 import { Surface, type MapData } from '../map/MapData';
 import { setNotice, type CourierState } from './Courier';
@@ -65,6 +66,8 @@ export function lineOfSight(map: MapData, ax: number, az: number, bx: number, bz
 
 export class Enforcement {
   cases: Case[] = [];
+  /** 警戒等級（World 每步更新） */
+  alertLevel = 0;
   tows: TowJob[] = [];
   readonly events: EnforcementEvent[] = [];
   private nextId = 1;
@@ -75,6 +78,7 @@ export class Enforcement {
   reset() {
     this.cases = [];
     this.tows = [];
+    this.alertLevel = 0;
     for (const p of this.peds.list) {
       p.alert = null;
       p.reportedOverload = [];
@@ -241,7 +245,7 @@ export class Enforcement {
       severity: sev,
       fine: fineOf(type),
       x, z,
-      radius: flagrant ? 6 : rc.circleRadius[sev],
+      radius: flagrant ? 6 : rc.circleRadius[sev] * alertCircleScale(this.alertLevel),
       createdAt: time,
       showUntil: time + rc.showSec[sev],
       expiresAt: time + rc.caseExpireSec,

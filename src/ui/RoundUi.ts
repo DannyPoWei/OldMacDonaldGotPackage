@@ -230,6 +230,11 @@ export class RoundUi {
         case 'towPaid':
           if (e.courierId === meId) this.toast('機車領回來了，按 F 上車', 'pick');
           break;
+        case 'alertUp':
+          this.toast(amPolice
+            ? `⭐ 警戒等級升到 ${e.level} 級！警車更快、開單更快、報案位置更準`
+            : `🚨 違規太多，警戒等級升到 ${e.level} 級！警察變強了`, amPolice ? 'deliver' : 'urgent');
+          break;
         case 'hitPedestrian':
           if (e.courierId === meId) this.toast('💥 撞到路人了！（違規）', 'muted');
           break;

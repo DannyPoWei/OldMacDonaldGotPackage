@@ -176,6 +176,8 @@ function boot() {
       if (e.type === 'urgentSpawn' || e.type === 'rushHour') audio.urgent();
       if (e.type === 'urgentExpired' && e.courierId === LOCAL_ID) audio.fail();
       if (e.type === 'crash' && e.courierId === LOCAL_ID) audio.crash();
+      if (e.type === 'vehicleHit' && (e.a === LOCAL_ID || e.b === LOCAL_ID)) audio.bump();
+      if (e.type === 'alertUp') audio.urgent();
       if (e.type === 'reported' && e.courierId === LOCAL_ID) audio.reported();
       if (e.type === 'ticketed' && (e.courierId === LOCAL_ID || e.policeId === LOCAL_ID)) audio.whistle();
       if (e.type === 'towDispatched' && e.courierId === LOCAL_ID) audio.urgent();
@@ -252,7 +254,7 @@ function boot() {
     const specs = snap.phase !== 'playing' ? [] : me.role === 'police' ? caseMarkers(snap.cases, snap.couriers, snap.time) : markersFor(me, snap.urgent, map);
     markers.update(specs, snap.time, rig.camera.position.x, rig.camera.position.z);
     const action = snap.phase === 'playing' ? world.findInteraction(me) : null;
-    hud.update(me, snap.time, engine.getFps(), action, snap.phase === 'playing', snap.cases, snap.tows);
+    hud.update(me, snap.time, engine.getFps(), action, snap.phase === 'playing', snap.cases, snap.tows, snap.alertLevel);
     roundUi.update(snap, me);
     // 小地圖：送貨員永遠看不到警察；警察也看不到送貨員（只看報案圈）
     const onMap = shown.filter((c) => c === me);

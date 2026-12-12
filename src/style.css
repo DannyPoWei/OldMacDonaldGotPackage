@@ -24,6 +24,9 @@ small { opacity: 0.75; }
 #hud-boost-fill { height: 100%; width: 100%; background: #4fc3ff; transition: width 0.1s; }
 #hud-boost-fill.active { background: #ff8a1c; }
 .panel .row.warn { color: #ffd166; font-weight: 700; display: block; white-space: normal; height: 40px; line-height: 20px; overflow: hidden; }
+.alert-lv { color: #9ecbff; letter-spacing: 1px; }
+.alert-lv.lv3, .alert-lv.lv4 { color: #ffb347; }
+.alert-lv.lv5 { color: #ff5a4f; }
 
 #minimap-wrap { position: absolute; top: 14px; right: 14px; width: 220px; height: 220px; pointer-events: auto; }
 #minimap { width: 220px; height: 220px; border-radius: 50%; box-shadow: 0 4px 16px rgba(0,0,0,0.35); }

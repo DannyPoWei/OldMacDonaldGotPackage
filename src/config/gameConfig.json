@@ -298,10 +298,20 @@
     "hitSpeed": 3,
     "hitRadius": 0.9
   },
+  "alert": {
+    "_說明": "警戒等級：本局送貨員平均違規次數每滿 violationsPerLevel 次升一級（最高 maxLevel）。每一級：警車極速 +speedPerLevel、開單少按 ticketHoldReducePerLevel 秒、報案圈縮小 circleShrinkPerLevel、電腦警察出發延遲少 aiDelayReducePerLevel 秒、視野 +aiSightPerLevel 公尺",
+    "violationsPerLevel": 3,
+    "maxLevel": 5,
+    "speedPerLevel": 0.06,
+    "ticketHoldReducePerLevel": 0.2,
+    "circleShrinkPerLevel": 0.12,
+    "aiDelayReducePerLevel": 0.4,
+    "aiSightPerLevel": 8
+  },
   "tow": {
     "_說明": "拖吊：違停被報案後拖吊車幾秒到；領車費用",
-    "redLineDelaySec": 20,
-    "normalDelaySec": 40,
+    "redLineDelaySec": 10,
+    "normalDelaySec": 20,
     "fee": 100,
     "yardRange": 4
   },

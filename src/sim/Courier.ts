@@ -64,6 +64,8 @@ export interface CourierState {
   color: string;
   /** 送貨員或警察（警察的「機車」是警車） */
   role: PlayerRole;
+  /** 警戒等級給警車的極速倍率（送貨員固定 1） */
+  speedBuff: number;
   /** 由電腦控制（AI 警察、第 3 階段的違規機車） */
   ai: boolean;
   /** 警笛開著（警察） */
@@ -128,6 +130,7 @@ export function createCourier(id: string, name: string, color: string, x: number
     lastToggleCount: 0,
     horn: false,
     bumped: 0,
+    speedBuff: 1,
     crash: null,
     violations: createTracker(),
     board: [],
@@ -152,7 +155,7 @@ export function vehicleOf(c: CourierState) {
   if (c.role !== 'police') return { maxSpeed: bc.maxSpeed, acceleration: bc.acceleration, turnRate: bc.turnRate, radius: bc.radius };
   const pc = CONFIG.police;
   return {
-    maxSpeed: pc.carMaxSpeed * (c.siren ? 1 + pc.sirenSpeedBonus : 1),
+    maxSpeed: pc.carMaxSpeed * (c.siren ? 1 + pc.sirenSpeedBonus : 1) * c.speedBuff,
     acceleration: pc.carAcceleration,
     turnRate: pc.carTurnRate,
     radius: pc.carRadius,

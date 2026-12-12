@@ -164,6 +164,7 @@ export class MapData {
     this.buildDeliveryPoints(rng);
     this.buildBoundary();
     this.rasterize();
+    this.buildLightPoles();
     this.indexObstacles();
   }
 
@@ -314,6 +315,20 @@ export class MapData {
   private addBuilding(r: Rect, height: number, kind: BuildingKind, zone: ZoneKind, front: Building['front'], rng: Rng) {
     this.buildings.push({ rect: r, height, kind, zone, front, colorSeed: rng.next() });
     this.obstacles.push(r);
+  }
+
+  /** 紅綠燈桿當成障礙物（位置與 TrafficLightView 一致）。 */
+  private buildLightPoles() {
+    const r = 0.2;
+    for (const it of this.intersections) {
+      const hw = it.halfWidth + 0.9;
+      const spots: [number, number][] = [];
+      if (it.arms.s) spots.push([it.x + hw, it.z + hw]);
+      if (it.arms.n) spots.push([it.x - hw, it.z - hw]);
+      if (it.arms.w) spots.push([it.x + hw, it.z - hw]);
+      if (it.arms.e) spots.push([it.x - hw, it.z + hw]);
+      for (const [x, z] of spots) this.obstacles.push(rect(x - r, z - r, x + r, z + r));
+    }
   }
 
   private addTree(x: number, z: number, rng: Rng) {

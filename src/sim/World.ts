@@ -8,6 +8,8 @@ import { Pedestrians, type Pedestrian } from './Pedestrians';
 import { Enforcement, type Case, type EnforcementEvent, type TowJob } from './Enforcement';
 import { RoadNav } from './RoadNav';
 import { BotBrain, PoliceBrain } from './AiBrains';
+import { collideVehicles } from './VehicleCollision';
+import { alertLevelFor, alertSpeedMul, alertTicketHoldSec } from './Alert';
 
 export type Phase = 'intro' | 'countdown' | 'playing' | 'results';
 
@@ -22,6 +24,8 @@ export type GameEvent =
   | { type: 'phase'; phase: Phase }
   | { type: 'rushHour' }
   | { type: 'crash'; courierId: string }
+  | { type: 'vehicleHit'; a: string; b: string; impact: number }
+  | { type: 'alertUp'; level: number }
   | EnforcementEvent;
 
 /** 世界快照：房主之後會每秒 20 次把它廣播給房客。 */
@@ -41,6 +45,8 @@ export interface WorldSnapshot {
   tows: TowJob[];
   pedestrians: Pedestrian[];
   round: number;
+  /** 警戒等級 0..5 */
+  alertLevel: number;
 }
 
 export type InteractionKind = 'pickup' | 'deliver' | 'takeFromBike' | 'needDismount';
@@ -218,10 +224,20 @@ export class World {
         }
       }
     }
+    if (canMove) {
+      for (const h of collideVehicles(this.couriers, this.map)) this.events.push({ type: 'vehicleHit', a: h.a, b: h.b, impact: h.impact });
+    }
     this.peds.step(dt);
     if (canMove) {
       this.enf.step(this.couriers, this.time, dt);
       this.events.push(...this.enf.events.splice(0));
+      // 警戒等級：送貨員違規越多，警察越強
+      const couriers = this.couriers.filter((c) => c.role === 'courier');
+      const lv = alertLevelFor(couriers.reduce((s, c) => s + c.stats.violations, 0), couriers.length);
+      if (lv > this.enf.alertLevel) this.events.push({ type: 'alertUp', level: lv });
+      this.enf.alertLevel = lv;
+      const mul = alertSpeedMul(lv);
+      for (const p of this.couriers) p.speedBuff = p.role === 'police' ? mul : 1;
       // 警察：地圖上沒有待處理案件 = 治安良好，持續加分
       if (this.enf.cases.length === 0) {
         this.peaceAcc += CONFIG.police.peacePointsPerSec * dt;
@@ -314,7 +330,7 @@ export class World {
     }
     it.kind = 'ticket';
     it.targetId = f.target.id;
-    it.progress += dt / CONFIG.police.ticketHoldSec;
+    it.progress += dt / alertTicketHoldSec(this.enf.alertLevel);
     if (it.progress >= 1) {
       it.kind = null;
       it.progress = 0;
@@ -505,6 +521,7 @@ export class World {
       tows: this.enf.tows,
       pedestrians: this.peds.list,
       round: this.round,
+      alertLevel: this.enf.alertLevel,
     };
   }
 }

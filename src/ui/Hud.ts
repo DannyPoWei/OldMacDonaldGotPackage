@@ -38,7 +38,7 @@ export class Hud {
 
   constructor(private map: MapData) {}
 
-  update(c: CourierState, time: number, fps: number, action: Interaction | null, playing: boolean, cases: Case[] = [], tows: TowJob[] = []) {
+  update(c: CourierState, time: number, fps: number, action: Interaction | null, playing: boolean, cases: Case[] = [], tows: TowJob[] = [], alertLevel = 0) {
     const riding = c.mode === 'ride';
     const police = c.role === 'police';
     const modeText = police
@@ -87,6 +87,13 @@ export class Hud {
       if (mine) extra.push(`📱 被檢舉 ${mine} 件`);
       if (c.protectedFor > 0) extra.push(`🛡️ 保護 ${Math.ceil(c.protectedFor)} 秒`);
       if (extra.length) warn = extra.join('　') + (warn ? `　${warn}` : '');
+    }
+    // 警戒等級：送貨員違規越多，警察越強（雙方都看得到）
+    if (police || alertLevel > 0) {
+      const max = CONFIG.alert.maxLevel;
+      const stars = '★'.repeat(alertLevel) + '☆'.repeat(max - alertLevel);
+      const tip = police ? (alertLevel ? '你變強了' : '違規越多你越強') : '警察變強了';
+      warn = `<span class="alert-lv lv${alertLevel}">警戒 ${stars}</span> <small>${tip}</small>` + (warn ? `<br>${warn}` : '');
     }
     this.el.warn.innerHTML = warn;
 

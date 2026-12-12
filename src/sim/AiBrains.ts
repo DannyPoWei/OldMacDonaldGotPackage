@@ -1,3 +1,4 @@
+import { alertAiDelaySec, alertAiSight } from './Alert';
 import { CONFIG } from '../config/config';
 import type { Rng } from '../core/rng';
 import type { MapData } from '../map/MapData';
@@ -38,7 +39,7 @@ export class PoliceBrain {
     for (const c of wanted) {
       const p = posOf(c);
       const dist = Math.hypot(p.x - my.x, p.z - my.z);
-      if (dist < pc.aiSightRange && dist < td && lineOfSight(this.map, my.x, my.z, p.x, p.z)) { target = c; td = dist; }
+      if (dist < alertAiSight(enf.alertLevel) && dist < td && lineOfSight(this.map, my.x, my.z, p.x, p.z)) { target = c; td = dist; }
     }
 
     if (target) {
@@ -130,7 +131,7 @@ export class PoliceBrain {
     for (const k of enf.cases) {
       if (this.visited.has(k.id)) continue;
       if (!this.seenCaseAt.has(k.id)) this.seenCaseAt.set(k.id, time);
-      if (time - this.seenCaseAt.get(k.id)! < CONFIG.police.aiStartDelaySec) continue;
+      if (time - this.seenCaseAt.get(k.id)! < alertAiDelaySec(enf.alertLevel)) continue;
       if (!best || k.createdAt > best.createdAt) best = k;
     }
     return best;
