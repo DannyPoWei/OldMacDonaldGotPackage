@@ -29,7 +29,7 @@
       <div id="progress"><div id="progress-fill"></div></div>
       <div id="keys"></div>
       <div id="hud-fps"></div>
-      <div id="stage-tag">第 4 階段試玩版：電腦對手 <span class="app-version"></span></div>
+      <div id="stage-tag">第 5 階段試玩版：朋友房 <span class="app-version"></span></div>
       <div id="siren-fx"></div>
       <div id="roundbar">
         <span id="rt-timer">6:00</span>
@@ -85,6 +85,7 @@
         <p><b>違規與警察：</b>闖紅燈、逆向、超載、超速、騎上人行道、撞到路人、違規停車、亂穿越馬路。違規被 25 公尺內看得到你的路人發現，路人頭上會出現紅色驚嘆號、拿出手機，幾秒後報警（在那之前跑出他的視線就沒事）。報案後警察的小地圖會出現紅圈。警察下車走到你旁邊按 E 就會開罰單：扣罰款、身上的貨被扣押，之後有 20 秒保護時間。違停被檢舉，拖吊車會出發（不管停哪裡都是 5 秒），車子被拖走要到西北角的拖吊場付 100 分領車。</p>
         <p><b>當警察：</b>H 開關警笛（開了比較快）。看報案清單和小地圖紅圈去抓人，追到被報案的送貨員，<b>下車</b>走到 6 公尺內按 E 立刻開單（一定要下車；可以先用警車把機車擋下來或撞倒）。看得到的通緝犯頭上會有紅色標示；剛被開過單的人有 20 秒保護時間，頭上顯示灰色「🛡️ 保護中」，這段時間無法取締。被報案的人在被開單前會一直留在通緝名單上。用警車撞倒沒有違規的送貨員扣 50 分；停著的機車可以撞倒。沒有待處理案件時每秒 +2 分。</p>
         <p><b>路上的車與塞車：</b>路上有 100～120 台汽車和 100～150 台機車（數量隨時增減），會照車道開、紅燈停、排隊；撞上去太快一樣會摔車。開警笛的警車靠近時，前面的車會靠邊讓路。第 2 分鐘起地圖上隨時有 5 段路塞車（最後 60 秒 8 段），原因可能是道路施工、小車禍、廟會遶境或垃圾車來了，每次 45～60 秒，小地圖上是紅色路段。可以乖乖排隊、繞路、下車走路，或冒險鑽車縫（塞車路段騎超過 12 km/h 持續 2 秒就算違規）、騎人行道、逆向。</p>
+        <p><b>朋友房：</b>在主選單輸入暱稱按「建立朋友房」會拿到 6 位數房號，朋友輸入房號按「加入」。最多 4 人，空位由電腦補。幾個人就玩幾局，每局輪一個人當警察，最後加總分數排名。房主的電腦負責跑遊戲，房主離開遊戲就結束；朋友中途離開由電腦接手。</p>
         <p><b>對手互動：</b>騎車用力撞騎車中的對手，會撞掉他車上最輕的一件貨（同一人 10 秒一次），掉在地上的貨誰都能按住 E 撿，送到就是撿的人的分數。對手下車時，走到他的機車旁按 F 可以把車搶走（你的車留給他，他車上的貨掉在原地）。路上的「？」箱子可以拿道具，一次只能拿一個。</p>
         <p class="muted">點一下或按 Esc 關閉</p>
       </div>
@@ -93,11 +94,9 @@
     <div id="start">
       <div class="card">
         <h1>王老先生有快遞</h1>
-        <p class="sub">第 4 階段試玩版：4 人同場（1 警察 + 3 送貨員），你以外都是電腦</p>
+        <p class="sub">第 5 階段試玩版：4 人同場（1 警察 + 3 送貨員），可以開朋友房一起玩</p>
         <ul>
-          <li><b>WASD</b> 騎車 / 走路，<b>Shift</b> 衝刺</li>
-          <li><b>E</b>（按住）取貨、按門鈴交貨，<b>F</b> 上下機車</li>
-          <li>到目的地要停好車、下車把貨拿過去，等收件人出來</li>
+          <li><b>WASD</b> 騎車 / 走路，<b>Shift</b> 衝刺，<b>E</b>（按住）取貨、按門鈴交貨，<b>F</b> 上下機車；到目的地要停好車、下車把貨拿過去</li>
           <li>違規被路人看到會報警，警察會來開罰單；違停會被拖吊</li>
           <li>路上有一般車流，第 2 分鐘起會塞車（小地圖紅色路段）</li>
           <li>搶生意：撿「？」箱拿道具按 <b>Q</b>，看到對手違規按 <b>R</b> 檢舉，撞對手撞掉他的貨，對手下車時按 <b>F</b> 搶他的機車</li>
@@ -114,10 +113,44 @@
           <button id="start-btn">🛵 當送貨員（Enter）</button>
           <button id="start-police">🚓 當警察（P）</button>
         </div>
+        <div class="room-box">
+          <p class="pick-role">跟朋友一起玩（最多 4 人，空位由電腦補）</p>
+          <div class="room-row">
+            <input id="nick" maxlength="8" placeholder="你的暱稱" autocomplete="off" />
+            <button id="room-create">🏠 建立朋友房</button>
+          </div>
+          <div class="room-row">
+            <input id="join-code" maxlength="6" inputmode="numeric" placeholder="輸入 6 位數房號" autocomplete="off" />
+            <button id="room-join">🚪 加入</button>
+          </div>
+          <p id="room-msg"></p>
+        </div>
         <p class="muted">建議使用桌機的 Chrome、Edge 或 Firefox</p>
         <p class="version">版本 <span class="app-version"></span></p>
       </div>
     </div>
+
+    <div id="lobby"><div class="card">
+      <h2>朋友房</h2>
+      <div class="room-code">房號 <b id="lobby-code"></b></div>
+      <p class="muted">把房號告訴朋友：在主選單輸入房號按「加入」</p>
+      <ul id="lobby-players"></ul>
+      <p id="lobby-rounds" class="lobby-rounds"></p>
+      <p class="pick-role">電腦難度</p>
+      <div class="diff-btns">
+        <button class="diff-btn on" data-diff="medium">中</button>
+        <button class="diff-btn" data-diff="high">高</button>
+      </div>
+      <button id="lobby-start">開始（Enter）</button>
+      <p id="lobby-wait">等房主開始…</p>
+      <button id="lobby-leave">離開房間</button>
+    </div></div>
+
+    <div id="host-gone"><div class="card">
+      <h2>房主離開了</h2>
+      <p>連線中斷，這場遊戲結束了。</p>
+      <button id="host-gone-btn">回主選單</button>
+    </div></div>
 
     <div id="loading"><div>地圖產生中…</div></div>
 

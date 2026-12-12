@@ -152,7 +152,8 @@ export class World {
    * 開始新的一局：所有人回到起點、清空貨物與分數。
    * localRole：真人玩家這局當送貨員還是警察；缺的角色由電腦補（第 3 階段：AI 警察或違規機車）。
    */
-  startRound(localRole: PlayerRole = 'courier', difficulty: Difficulty = this.difficulty) {
+  startRound(roles: PlayerRole | Record<string, PlayerRole> = 'courier', difficulty: Difficulty = this.difficulty) {
+    const roleOf = (id: string): PlayerRole => (typeof roles === 'string' ? roles : roles[id] ?? 'courier');
     this.difficulty = difficulty;
     const lvl = CONFIG.ai[difficulty];
     this.round++;
@@ -169,9 +170,9 @@ export class World {
     this.couriers.length = 0;
     this.brains.clear();
     this.couriers.push(...humans);
-    for (const h of humans) h.role = localRole;
+    for (const h of humans) h.role = roleOf(h.id);
     const ai = CONFIG.ai;
-    if (localRole === 'courier') {
+    if (!humans.some((h) => h.role === 'police')) {
       const p = createCourier('ai-police', '警察阿北', '#2f6fd6', ps.x, ps.z, ps.heading);
       p.role = 'police';
       p.ai = true;
@@ -354,6 +355,38 @@ export class World {
         c.z += nz * (rr - d);
       }
     }
+  }
+
+  /** 本機玩家的畫面提示：可以做的動作、旁邊可搶的機車、是不是在塞車路段 */
+  uiFor(id: string): { action: Interaction | null; stealable: CourierState | null; inJam: boolean } {
+    const c = this.couriers.find((x) => x.id === id);
+    if (!c || this.phase !== 'playing') return { action: null, stealable: null, inJam: false };
+    return {
+      action: this.findInteraction(c),
+      stealable: c.role === 'courier' ? this.stealableBikeNear(c) : null,
+      inJam: this.traffic.jamAt(c.mode === 'ride' ? c.bike.x : c.x, c.mode === 'ride' ? c.bike.z : c.z) !== null,
+    };
+  }
+
+  /** 好友房：玩家離開大廳 */
+  removeCourier(id: string) {
+    const i = this.couriers.findIndex((c) => c.id === id);
+    if (i >= 0) this.couriers.splice(i, 1);
+    this.brains.delete(id);
+    this.inputs.delete(id);
+  }
+
+  /** 好友房：玩家在遊戲中斷線，由電腦接手到這局結束 */
+  makeAi(id: string) {
+    const c = this.couriers.find((x) => x.id === id);
+    if (!c || c.ai) return;
+    c.ai = true;
+    c.name = `${c.name}（電腦）`;
+    const lvl = CONFIG.ai[this.difficulty];
+    this.brains.set(id, c.role === 'police'
+      ? new PoliceBrain(this.map, this.nav, new Rng(this.round * 31 + 7), lvl)
+      : new CourierBrain(this.map, this.nav, new Rng(this.round * 97 + 71), lvl, 0));
+    this.inputs.delete(id);
   }
 
   /** 旁邊別人沒在騎的機車（可以搶） */

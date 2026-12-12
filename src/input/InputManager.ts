@@ -22,6 +22,8 @@ export class InputManager {
   constructor(private canvas: HTMLCanvasElement) {
     window.addEventListener('keydown', (e) => {
       if (e.repeat) return;
+      // 在輸入框打字（暱稱、房號）時不算遊戲按鍵
+      if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
       if (['Tab', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
       this.keys.add(e.code);
       if (e.code === 'KeyF') this.toggleBikeCount++;

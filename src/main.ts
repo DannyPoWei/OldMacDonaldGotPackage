@@ -3,6 +3,9 @@ import './style.css';
 import { MapData } from './map/MapData';
 import { World, type Phase } from './sim/World';
 import { LocalTransport, type NetTransport } from './net/NetTransport';
+import { PeerHostTransport } from './net/PeerHost';
+import { PeerClientTransport } from './net/PeerClient';
+import { peerErrorText } from './net/peer';
 import { InputManager } from './input/InputManager';
 import { MapRenderer } from './render/MapRenderer';
 import { TrafficLightView } from './render/TrafficLightView';
@@ -63,7 +66,7 @@ function boot() {
   const map = new MapData();
   const world = new World(map, Date.now() & 0xffff);
   world.addCourier(LOCAL_ID, '你', '#ff7a1a', 1);
-  const net: NetTransport = new LocalTransport(world, LOCAL_ID);
+  let net: NetTransport = new LocalTransport(world, LOCAL_ID);
 
   // 畫面
   new MapRenderer(scene, map).build();
@@ -103,12 +106,15 @@ function boot() {
   let roles: PlayerRole[] = ['courier', 'police'];
   let roundIdx = 0;
   let difficulty: Difficulty = 'medium';
+  let host: PeerHostTransport | null = null;
+  let client: PeerClientTransport | null = null;
   const diffBtns = [...document.querySelectorAll<HTMLButtonElement>('.diff-btn')];
   const setDifficulty = (d: Difficulty) => {
     difficulty = d;
     for (const b of diffBtns) b.classList.toggle('on', b.dataset.diff === d);
+    host?.setDifficulty(d);
   };
-  for (const b of diffBtns) b.addEventListener('click', () => setDifficulty(b.dataset.diff as Difficulty));
+  for (const b of diffBtns) b.addEventListener('click', () => { if (!client) setDifficulty(b.dataset.diff as Difficulty); });
   const roleLabel = (r: PlayerRole) => (r === 'police' ? '換你當警察' : '換你送貨');
   const startRoundAt = (i: number) => {
     roundIdx = i;
@@ -117,11 +123,16 @@ function boot() {
     roundUi.match.nextLabel = i + 1 < roles.length ? roleLabel(roles[i + 1]) : '';
     if (i === 0) roundUi.match.scores = [];
     net.startRound(roles[i], difficulty);
-    keysEl.innerHTML = roles[i] === 'police' ? KEYS_POLICE : KEYS_COURIER;
     rig.snapBehind = true;
     canvas.focus();
   };
   const restart = () => {
+    if (client) return; // 朋友：等房主
+    if (host) {
+      if (!host.nextRound()) showLobby();
+      else { rig.snapBehind = true; canvas.focus(); }
+      return;
+    }
     if (roundIdx + 1 < roles.length) startRoundAt(roundIdx + 1);
     else startRoundAt(0);
   };
@@ -145,7 +156,7 @@ function boot() {
   document.getElementById('mm-out')!.addEventListener('click', () => { minimap.zoom(1.25); canvas.focus(); });
 
   const begin = (policeFirst = false) => {
-    if (started) return;
+    if (started || host || client) return;
     started = true;
     start.classList.add('hide');
     audio.start();
@@ -156,7 +167,16 @@ function boot() {
   document.getElementById('start-btn')!.addEventListener('click', () => begin());
   document.getElementById('start-police')!.addEventListener('click', () => begin(true));
   window.addEventListener('keydown', (e) => {
-    if (started) return;
+    if ((e.target as HTMLElement)?.tagName === 'INPUT') {
+      if (e.code === 'Enter' && (e.target as HTMLElement).id === 'join-code') joinRoom();
+      return;
+    }
+    if (lobby.classList.contains('show')) {
+      // 同一下 Enter 剛把畫面切回大廳，不要馬上又開始
+      if (e.code === 'Enter' && host && performance.now() - lobbyShownAt > 400) lobbyStart();
+      return;
+    }
+    if (started || host || client) return;
     if (e.code === 'Enter' || e.code === 'Space') begin();
     if (e.code === 'KeyP') begin(true);
     if (e.code === 'Digit1') setDifficulty('medium');
@@ -165,7 +185,110 @@ function boot() {
   // 回主選單：重新載入頁面最單純（地圖用固定種子，很快）
   document.getElementById('menu-btn')!.addEventListener('click', () => location.reload());
 
+  // ---------------------------------------------------------------------------
+  // 好友房（第 5 階段）
+  // ---------------------------------------------------------------------------
+  const lobby = document.getElementById('lobby')!;
+  const roomMsg = document.getElementById('room-msg')!;
+  const nickEl = document.getElementById('nick') as HTMLInputElement;
+  const codeEl = document.getElementById('join-code') as HTMLInputElement;
+  nickEl.value = localStorage.getItem('omdgp-nick') ?? '';
+  const nick = () => {
+    const n = nickEl.value.trim().slice(0, 8) || '玩家';
+    localStorage.setItem('omdgp-nick', n);
+    return n;
+  };
+  const setBusy = (busy: boolean, msg = '') => {
+    for (const id of ['room-create', 'room-join', 'start-btn', 'start-police']) (document.getElementById(id) as HTMLButtonElement).disabled = busy;
+    roomMsg.textContent = msg;
+  };
+  const renderLobby = () => {
+    const players = host ? host.players : client ? client.players : [];
+    const d = host ? host.difficulty : client ? client.difficulty : difficulty;
+    for (const b of diffBtns) b.classList.toggle('on', b.dataset.diff === d);
+    document.getElementById('lobby-code')!.textContent = host ? host.code : (codeEl.value || '');
+    const rows = players.map((p) => `<li><span class="o-dot" style="background:${p.color}"></span>${p.name}${p.host ? ' 👑 房主' : ''}${p.id === net.localPlayerId ? '（你）' : ''}</li>`);
+    for (let i = players.length; i < 4; i++) rows.push('<li class="muted">🤖 電腦（開始時自動補上）</li>');
+    document.getElementById('lobby-players')!.innerHTML = rows.join('');
+    const n = players.length;
+    document.getElementById('lobby-rounds')!.textContent = n >= 2
+      ? `${n} 個人玩 ${n} 局，每局輪一個人當警察，加總分數排名`
+      : '只有你一個人時，跟單人一樣玩 2 局（送貨一局、警察一局）';
+    lobby.classList.toggle('is-host', !!host);
+  };
+  let lobbyShownAt = 0;
+  function showLobby() {
+    lobbyShownAt = performance.now();
+    started = false;
+    lobby.classList.add('show');
+    renderLobby();
+  }
+  const hideLobby = () => lobby.classList.remove('show');
+  function lobbyStart() {
+    if (!host) return;
+    hideLobby();
+    started = true;
+    audio.start();
+    host.startMatch();
+    rig.snapBehind = true;
+    canvas.focus();
+  }
+  document.getElementById('lobby-start')!.addEventListener('click', lobbyStart);
+  document.getElementById('lobby-leave')!.addEventListener('click', () => location.reload());
+
+  document.getElementById('room-create')!.addEventListener('click', async () => {
+    if (host || client || started) return;
+    setBusy(true, '建立房間中…');
+    const h = new PeerHostTransport(world, LOCAL_ID, nick());
+    try {
+      await h.open();
+    } catch (e) {
+      setBusy(false, peerErrorText(e));
+      return;
+    }
+    host = h;
+    net = h;
+    h.difficulty = difficulty;
+    h.onLobby = () => { if (lobby.classList.contains('show')) renderLobby(); };
+    h.onLeft = (name) => roundUi.toast(`📴 ${name} 斷線了，由電腦接手`, 'muted');
+    start.classList.add('hide');
+    showLobby();
+  });
+  async function joinRoom() {
+    if (host || client || started) return;
+    const code = codeEl.value.replace(/\D/g, '');
+    if (code.length !== 6) { roomMsg.textContent = '請輸入 6 位數房號'; return; }
+    setBusy(true, '連線中…');
+    const c = new PeerClientTransport(world);
+    try {
+      await c.join(code, nick());
+    } catch (e) {
+      c.leave();
+      setBusy(false, (e as Error).message);
+      return;
+    }
+    client = c;
+    net = c;
+    c.onLobby = () => { if (lobby.classList.contains('show')) renderLobby(); };
+    c.onGameStart = () => {
+      hideLobby();
+      started = true;
+      audio.start();
+      rig.snapBehind = true;
+      canvas.focus();
+    };
+    c.onToLobby = () => showLobby();
+    c.onHostGone = () => {
+      document.getElementById('host-gone')!.classList.add('show');
+    };
+    start.classList.add('hide');
+    showLobby();
+  }
+  document.getElementById('room-join')!.addEventListener('click', joinRoom);
+  document.getElementById('host-gone-btn')!.addEventListener('click', () => location.reload());
+
   let lastBump = 0;
+  let shownRole = '';
   let lastCountdown = -1;
   let phase: Phase = 'intro';
   engine.runRenderLoop(() => {
@@ -180,35 +303,49 @@ function boot() {
       }
     }
 
+    const myId = net.localPlayerId;
     const snap = net.latest();
     // 畫面用的狀態：在上一步與這一步之間內插，移動才會平順（模擬每秒 60 步，螢幕可能更快）
     const alpha = started ? stepper.alpha : 1;
     const shown = snap.couriers.map((c) => interpolate(c, prevPose.get(c.id), alpha));
-    const me = shown.find((c) => c.id === LOCAL_ID)!;
+    const me = shown.find((c) => c.id === myId) ?? shown[0];
+    if (me.role !== shownRole) {
+      shownRole = me.role;
+      keysEl.innerHTML = me.role === 'police' ? KEYS_POLICE : KEYS_COURIER;
+    }
+    // 好友房：比賽資訊給結算畫面
+    const m = net.match();
+    if (m) {
+      roundUi.match.round = m.round;
+      roundUi.match.rounds = m.rounds;
+      const nextPol = m.police[m.round];
+      roundUi.match.nextLabel = m.round < m.rounds ? (nextPol === myId ? '換你當警察' : `${snap.couriers.find((c) => c.id === nextPol)?.name ?? '電腦'}當警察`) : '';
+      roundUi.room = { isHost: net.role === 'host', totals: m.totals };
+    } else roundUi.room = null;
 
     // 事件 → 提示與音效
     const events = net.drainEvents();
-    roundUi.handleEvents(events, LOCAL_ID, snap);
+    roundUi.handleEvents(events, myId, snap);
     for (const e of events) {
-      if (e.type === 'pickup' && e.courierId === LOCAL_ID) audio.pickup();
-      if (e.type === 'delivered' && e.courierId === LOCAL_ID) audio.deliver();
-      if (e.type === 'doorbell' && e.courierId === LOCAL_ID) audio.doorbell();
+      if (e.type === 'pickup' && e.courierId === myId) audio.pickup();
+      if (e.type === 'delivered' && e.courierId === myId) audio.deliver();
+      if (e.type === 'doorbell' && e.courierId === myId) audio.doorbell();
       if (e.type === 'urgentSpawn' || e.type === 'rushHour') audio.urgent();
-      if (e.type === 'urgentExpired' && e.courierId === LOCAL_ID) audio.fail();
-      if (e.type === 'crash' && e.courierId === LOCAL_ID) audio.crash();
-      if (e.type === 'vehicleHit' && (e.a === LOCAL_ID || e.b === LOCAL_ID)) audio.bump();
+      if (e.type === 'urgentExpired' && e.courierId === myId) audio.fail();
+      if (e.type === 'crash' && e.courierId === myId) audio.crash();
+      if (e.type === 'vehicleHit' && (e.a === myId || e.b === myId)) audio.bump();
       if (e.type === 'alertUp') audio.urgent();
-      if (e.type === 'reported' && e.courierId === LOCAL_ID) audio.reported();
-      if (e.type === 'ticketed' && (e.courierId === LOCAL_ID || e.policeId === LOCAL_ID)) audio.whistle();
-      if (e.type === 'towDispatched' && e.courierId === LOCAL_ID) audio.urgent();
-      if (e.type === 'towed' && e.courierId === LOCAL_ID) audio.fail();
-      if (e.type === 'hitPedestrian' && e.courierId === LOCAL_ID) audio.ouch();
-      if (e.type === 'itemGot' && e.courierId === LOCAL_ID) audio.pickup();
-      if (e.type === 'trafficHit' && e.courierId === LOCAL_ID) audio.bump();
-      if ((e.type === 'slipped' || e.type === 'fakeTrap') && e.courierId === LOCAL_ID) audio.crash();
-      if (e.type === 'cargoKnocked' && e.courierId === LOCAL_ID) audio.fail();
-      if (e.type === 'bikeStolen' && (e.victimId === LOCAL_ID || e.thiefId === LOCAL_ID)) audio.urgent();
-      if (e.type === 'rivalReported' && (e.offenderId === LOCAL_ID || e.reporterId === LOCAL_ID)) audio.reported();
+      if (e.type === 'reported' && e.courierId === myId) audio.reported();
+      if (e.type === 'ticketed' && (e.courierId === myId || e.policeId === myId)) audio.whistle();
+      if (e.type === 'towDispatched' && e.courierId === myId) audio.urgent();
+      if (e.type === 'towed' && e.courierId === myId) audio.fail();
+      if (e.type === 'hitPedestrian' && e.courierId === myId) audio.ouch();
+      if (e.type === 'itemGot' && e.courierId === myId) audio.pickup();
+      if (e.type === 'trafficHit' && e.courierId === myId) audio.bump();
+      if ((e.type === 'slipped' || e.type === 'fakeTrap') && e.courierId === myId) audio.crash();
+      if (e.type === 'cargoKnocked' && e.courierId === myId) audio.fail();
+      if (e.type === 'bikeStolen' && (e.victimId === myId || e.thiefId === myId)) audio.urgent();
+      if (e.type === 'rivalReported' && (e.offenderId === myId || e.reporterId === myId)) audio.reported();
       if (e.type === 'phase') {
         phase = e.phase;
         // 一局結束：記下分數（結算畫面要加總）
@@ -287,9 +424,10 @@ function boot() {
       ? [...wantedMarkers(seen, snap.cases), ...caseMarkers(snap.cases.filter((k) => !roundUi.visibleWanted.has(k.offenderId)), snap.couriers, snap.time)]
       : markersFor(me, snap.urgent, map, snap.dropped);
     markers.update(specs, snap.time, rig.camera.position.x, rig.camera.position.z);
-    const action = snap.phase === 'playing' ? world.findInteraction(me) : null;
+    const lui = net.ui();
+    const action = snap.phase === 'playing' ? lui.action : null;
     hud.update(me, snap.time, engine.getFps(), action, snap.phase === 'playing', snap.cases, snap.tows, snap.alertLevel);
-    hud.updateRival(me, snap.phase === 'playing' && me.role === 'courier' ? world.stealableBikeNear(me) : null, snap.phase === 'playing' && world.traffic.jamAt(me.mode === 'ride' ? me.bike.x : me.x, me.mode === 'ride' ? me.bike.z : me.z) !== null);
+    hud.updateRival(me, snap.phase === 'playing' && me.role === 'courier' ? lui.stealable : null, snap.phase === 'playing' && lui.inJam);
     roundUi.update(snap, me);
     // 小地圖：送貨員永遠看不到警察；警察也看不到送貨員（只看報案圈）
     const onMap = shown.filter((c) => c === me);

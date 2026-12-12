@@ -37,6 +37,8 @@ export class RoundUi {
   onRestart: (() => void) | null = null;
   /** 一場比賽（多局）的資訊：結算畫面用 */
   match = { round: 1, rounds: 2, nextLabel: '', scores: [] as { role: string; score: number }[] };
+  /** 好友房：是不是房主、各玩家到目前為止的總分 */
+  room: { isHost: boolean; totals: Record<string, number> } | null = null;
 
   constructor(private map: MapData) {
     $('results-btn').addEventListener('click', () => this.onRestart?.());
@@ -184,8 +186,22 @@ export class RoundUi {
     const total = m.scores.reduce((s, x) => s + x.score, 0);
     $('res-match').innerHTML = (m.rounds > 1 ? `第 ${m.round} / ${m.rounds} 局` : '試玩') + `（${me.role === 'police' ? '警察' : '送貨員'}）` +
       `　<b>第 ${myRank} 名</b>` + others +
-      (last && m.rounds > 1 ? `<br><b>總分 ${total} 分</b>（${m.scores.map((x) => `${x.role === 'police' ? '警察' : '送貨'} ${x.score}`).join(' + ')}）` : '');
-    $('results-btn').textContent = last ? '同角色再玩一局（Enter）' : `下一局：${m.nextLabel}（Enter）`;
+      (last && m.rounds > 1 && !this.room ? `<br><b>總分 ${total} 分</b>（${m.scores.map((x) => `${x.role === 'police' ? '警察' : '送貨'} ${x.score}`).join(' + ')}）` : '');
+    const btn = $('results-btn') as HTMLButtonElement;
+    btn.disabled = false;
+    btn.textContent = last ? '同角色再玩一局（Enter）' : `下一局：${m.nextLabel}（Enter）`;
+    $('menu-btn').textContent = this.room ? '離開房間' : '回主選單（換角色）';
+    if (this.room) {
+      // 好友房：最後一局顯示總排行；只有房主能按下一局
+      const tot = this.room.totals;
+      if (last) {
+        const rows = snap.couriers.filter((c) => tot[c.id] !== undefined).map((c) => ({ c, t: tot[c.id] })).sort((a, b) => b.t - a.t);
+        $('res-match').innerHTML += '<br><b>🏆 總排行（' + m.rounds + ' 局加總）</b><table class="rank">' + rows.map((r, i) =>
+          `<tr class="${r.c.id === me.id ? 'me' : ''}"><td>${['🥇', '🥈', '🥉', '4.'][i]}</td><td><span class="o-dot" style="background:${r.c.color}"></span>${r.c.name}</td><td><b>${r.t}</b> 分</td></tr>`).join('') + '</table>';
+      }
+      if (this.room.isHost) btn.textContent = last ? '回大廳（Enter）' : `下一局：${m.nextLabel}（Enter）`;
+      else { btn.textContent = last ? '等房主回大廳…' : '等房主開下一局…'; btn.disabled = true; }
+    }
     if (me.role === 'police') {
       $('res-stats').innerHTML = [
         ['開出罰單', `${st.tickets} 件`],
